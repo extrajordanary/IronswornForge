@@ -13,3 +13,6 @@ npm-debug.log*
 # Local env/secrets
 .env
 .env.*
+.github_token
+id_rsa*
+*.pem
