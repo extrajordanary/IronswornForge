@@ -78,11 +78,118 @@
       }
     }
 
-    class RulesetManager {
+    // Base CRUD + validation for entities that live inside Library.data[type]
+    // (moves, assets, oracles, truths, regions, places, beings, characters, vows).
+    // Managers own the "attach to parent manifest" step, since that differs per type.
+    class LibraryCollection {
+      constructor(getLibrary, type, config) {
+        this.getLibrary = getLibrary;
+        this.type = type;
+        this.config = config;
+      }
+
+      get records() {
+        const library = this.getLibrary();
+        if (!library[this.type]) library[this.type] = {};
+        return library[this.type];
+      }
+
+      has(id) {
+        return Boolean(this.records[id]);
+      }
+
+      getByIdOrName(idOrName) {
+        if (!idOrName) return null;
+        const records = this.records;
+        let record = records[idOrName];
+        if (!record) {
+          const lower = String(idOrName).toLowerCase();
+          record = Object.values(records).find(r => r && (r._id === idOrName || (r.name && String(r.name).toLowerCase() === lower))) || null;
+        }
+        return record;
+      }
+
+      create(data) {
+        const inputData = typeof data === 'string' ? { name: data } : (data || {});
+        const name = inputData.name || this.config.defaultName;
+        const cleanName = String(name).toLowerCase().replace(/[^a-z0-9]/g, '_');
+        const customId = `custom/${this.type}/${cleanName}_${Date.now()}`;
+
+        const entity = {
+          _id: customId,
+          name,
+          ...this.config.buildDefaults(inputData, customId),
+          isCustom: true
+        };
+
+        this.records[customId] = entity;
+        return entity;
+      }
+
+      update(id, field, value) {
+        const entity = this.records[id];
+        if (!entity) {
+          console.error(`❌ ${this.config.label} "${id}" not found in Global Library.`);
+          return null;
+        }
+        if (!id.startsWith('custom/')) {
+          const paramName = this.config.parentParamName || 'worldName';
+          console.error(`🛡️ Guard Triggered: Cannot mutate immutable Core ${this.config.label.toLowerCase()} [${id}]. Call app.${this.config.ownerNamespace}.clone(${paramName}, "${id}") or app.${this.config.ownerNamespace}.cloneAndReplace(${paramName}, "${id}") first!`);
+          return null;
+        }
+        if (!this.config.validFields.includes(field)) {
+          console.error(`❌ Invalid field "${field}". Allowed fields are:\n  - ${this.config.validFields.join('\n  - ')}`);
+          return null;
+        }
+
+        const error = this.config.applyField(entity, field, value);
+        if (error) {
+          console.error(error);
+          return null;
+        }
+
+        console.log(`📝 Field "%c${field}%c" updated on ${this.config.label} [%c${id}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
+        return entity;
+      }
+
+      softDelete(id) {
+        const entity = this.records[id];
+        if (!entity) {
+          console.error(`❌ ${this.config.label} "${id}" not found in Global Library.`);
+          return null;
+        }
+        if (!id.startsWith('custom/')) {
+          console.error(`🛡️ Guard Triggered: Core ${this.config.label.toLowerCase()} [${id}] is immutable and cannot be soft deleted.`);
+          return null;
+        }
+
+        entity.isDeleted = true;
+        entity.deletedAt = new Date().toISOString();
+        entity.deletedBy = "admin";
+
+        console.log(`🗑️ Soft deleted custom ${this.config.label} [%c${id}%c]`, 'color: #ef4444;', '');
+        return entity;
+      }
+
+      cloneEntity(id) {
+        const source = this.records[id];
+        if (!source) return null;
+        const cleanName = (source.name || 'entity').toLowerCase().replace(/[^a-z0-9]/g, '_');
+        const customId = `custom/${this.type}/${cleanName}_${Date.now()}`;
+        const clonedEntity = JSON.parse(JSON.stringify(source));
+        clonedEntity._id = customId;
+        clonedEntity.isCustom = true;
+        this.records[customId] = clonedEntity;
+        return clonedEntity;
+      }
+    }
+
+    // The shared entity store for every manager. Rulesets, world settings, campaigns,
+    // and vows are all just collections of pointers (ID arrays) into this Library.
+    class Library {
       constructor(storageAdapter) {
         this.storage = storageAdapter;
-        // Global central library for all entity definitions
-        this.library = {
+        this.data = {
           moves: {},
           assets: {},
           oracles: {},
@@ -93,8 +200,133 @@
           characters: {},
           vows: {}
         };
+      }
+
+      normalizeSchema() {
+        if (!this.data) this.data = {};
+        const collections = ['moves', 'assets', 'oracles', 'truths', 'regions', 'places', 'beings', 'characters', 'vows'];
+        for (const col of collections) {
+          if (!this.data[col]) this.data[col] = {};
+        }
+      }
+
+      replace(newData) {
+        this.data = newData;
+        this.normalizeSchema();
+      }
+
+      persist() {
+        const existing = this.storage.load() || {};
+        this.storage.save({
+          ...existing,
+          library: this.data
+        });
+      }
+    }
+
+    class RulesetManager {
+      constructor(storageAdapter, library) {
+        this.storage = storageAdapter;
+        this.library = library;
         // Ruleset manifests holding entity ID arrays
         this.rulesets = {};
+
+        this.moves = new LibraryCollection(() => this.library.data, 'moves', {
+          label: 'Move', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Move',
+          validFields: ['name', 'category', 'stat', 'trigger', 'strongHit', 'weakHit', 'miss'],
+          buildDefaults: (data) => ({
+            category: data.category || 'Custom Moves',
+            stat: data.stat || 'choice',
+            trigger: data.trigger || 'When you perform this custom action...',
+            outcomes: {
+              strongHit: data.outcomes?.strongHit || data.strongHit || 'On a strong hit, achieve your goal.',
+              weakHit: data.outcomes?.weakHit || data.weakHit || 'On a weak hit, achieve your goal at a cost.',
+              miss: data.outcomes?.miss || data.miss || 'On a miss, pay the price.'
+            }
+          }),
+          applyField: (entity, field, value) => {
+            if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+            if (!entity.outcomes) entity.outcomes = { strongHit: '', weakHit: '', miss: '' };
+            switch (field) {
+              case 'name': entity.name = value; break;
+              case 'category': entity.category = value; break;
+              case 'stat': entity.stat = value; break;
+              case 'trigger': entity.trigger = value; break;
+              case 'strongHit': entity.outcomes.strongHit = value; break;
+              case 'weakHit': entity.outcomes.weakHit = value; break;
+              case 'miss': entity.outcomes.miss = value; break;
+            }
+            return null;
+          }
+        });
+
+        this.assets = new LibraryCollection(() => this.library.data, 'assets', {
+          label: 'Asset', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Asset',
+          validFields: ['name', 'category', 'ability1', 'ability2', 'ability3'],
+          buildDefaults: (data) => ({
+            category: data.category || 'Custom Assets',
+            abilities: data.abilities || [
+              { text: data.ability1 || 'First ability text...', enabled: true },
+              { text: data.ability2 || 'Second ability text...', enabled: false },
+              { text: data.ability3 || 'Third ability text...', enabled: false }
+            ]
+          }),
+          applyField: (entity, field, value) => {
+            if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+            if (!Array.isArray(entity.abilities)) entity.abilities = [];
+            switch (field) {
+              case 'name': entity.name = value; break;
+              case 'category': entity.category = value; break;
+              case 'ability1':
+                if (!entity.abilities[0]) entity.abilities[0] = { text: '', enabled: true };
+                entity.abilities[0].text = value;
+                break;
+              case 'ability2':
+                if (!entity.abilities[1]) entity.abilities[1] = { text: '', enabled: false };
+                entity.abilities[1].text = value;
+                break;
+              case 'ability3':
+                if (!entity.abilities[2]) entity.abilities[2] = { text: '', enabled: false };
+                entity.abilities[2].text = value;
+                break;
+            }
+            return null;
+          }
+        });
+
+        this.oracles = new LibraryCollection(() => this.library.data, 'oracles', {
+          label: 'Oracle', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Oracle',
+          validFields: ['name', 'category', 'rows'],
+          buildDefaults: (data) => ({
+            category: data.category || 'Custom Oracles',
+            rows: data.rows || [
+              { min: 1, max: 50, result: 'Outcome Option A' },
+              { min: 51, max: 100, result: 'Outcome Option B' }
+            ]
+          }),
+          applyField: (entity, field, value) => {
+            switch (field) {
+              case 'name':
+                if (typeof value !== 'string' || !value.trim()) return `❌ Value for "name" must be a non-empty string.`;
+                entity.name = value;
+                return null;
+              case 'category':
+                if (typeof value !== 'string' || !value.trim()) return `❌ Value for "category" must be a non-empty string.`;
+                entity.category = value;
+                return null;
+              case 'rows':
+                if (!Array.isArray(value)) return `❌ Value for "rows" must be an array of table rows.`;
+                entity.rows = value;
+                return null;
+            }
+          }
+        });
+
+        this.collectionsByType = {
+          moves: this.moves,
+          assets: this.assets,
+          oracles: this.oracles
+        };
       }
 
       help() {
@@ -123,26 +355,17 @@
         console.groupEnd();
       }
 
-      normalizeLibrarySchema() {
-        if (!this.library) this.library = {};
-        const collections = ['moves', 'assets', 'oracles', 'truths', 'regions', 'places', 'beings', 'characters', 'vows'];
-        for (const col of collections) {
-          if (!this.library[col]) this.library[col] = {};
-        }
-      }
-
       async loadCoreDataset() {
         const cached = this.storage.load();
         if (cached && cached.library && cached.rulesets && cached.rulesets['ironsworn-core']) {
           console.log('%c📦 Core dataset & Global Library loaded from LocalStorage.', 'color: #38bdf8;');
-          this.library = cached.library;
-          this.normalizeLibrarySchema();
+          this.library.replace(cached.library);
           this.rulesets = cached.rulesets;
-          return { ruleset: this.rulesets['ironsworn-core'], library: this.library };
+          return { ruleset: this.rulesets['ironsworn-core'], library: this.library.data };
         }
 
         console.log('%c🌐 LocalStorage data missing. Fetching @datasworn/ironsworn-classic package via CDN...', 'color: #f59e0b;');
-        
+
         let coreResult = null;
         try {
           const res = await fetch('https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json');
@@ -157,11 +380,11 @@
 
         if (!coreResult) return null;
 
-        this.library = coreResult.library;
-        this.normalizeLibrarySchema();
+        this.library.replace(coreResult.library);
         this.rulesets = cached?.rulesets || {};
         this.rulesets[coreResult.ruleset.id] = coreResult.ruleset;
         this.persist();
+        this.library.persist();
         return coreResult;
       }
 
@@ -175,18 +398,19 @@
 
           if (!coreResult) return null;
 
-          Object.assign(this.library.moves, coreResult.library.moves);
-          Object.assign(this.library.assets, coreResult.library.assets);
-          Object.assign(this.library.oracles, coreResult.library.oracles);
-          Object.assign(this.library.truths, coreResult.library.truths);
-          Object.assign(this.library.regions, coreResult.library.regions);
+          Object.assign(this.library.data.moves, coreResult.library.moves);
+          Object.assign(this.library.data.assets, coreResult.library.assets);
+          Object.assign(this.library.data.oracles, coreResult.library.oracles);
+          Object.assign(this.library.data.truths, coreResult.library.truths);
+          Object.assign(this.library.data.regions, coreResult.library.regions);
 
-          this.normalizeLibrarySchema();
+          this.library.normalizeSchema();
           this.rulesets[coreResult.ruleset.id] = coreResult.ruleset;
 
           this.persist();
+          this.library.persist();
           console.log('%c✅ Successfully refreshed official Core dataset from Datasworn CDN!', 'color: #10b981;');
-          return { ruleset: coreResult.ruleset, worldSetting: coreResult.worldSetting, library: this.library };
+          return { ruleset: coreResult.ruleset, worldSetting: coreResult.worldSetting, library: this.library.data };
         } catch (err) {
           console.error('❌ Failed to refresh Core dataset from Datasworn CDN:', err);
           return null;
@@ -393,7 +617,6 @@
         const existing = this.storage.load() || {};
         this.storage.save({
           ...existing,
-          library: this.library,
           rulesets: this.rulesets
         });
       }
@@ -515,50 +738,19 @@
           return null;
         }
 
-        const moveData = typeof data === 'string' ? { name: data } : (data || {});
-        const name = moveData.name || 'Custom Move';
-        const cleanName = String(name).toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/moves/${cleanName}_${Date.now()}`;
-
-        const newMove = {
-          _id: customId,
-          name: name,
-          category: moveData.category || 'Custom Moves',
-          stat: moveData.stat || 'choice',
-          trigger: moveData.trigger || 'When you perform this custom action...',
-          outcomes: {
-            strongHit: moveData.outcomes?.strongHit || moveData.strongHit || 'On a strong hit, achieve your goal.',
-            weakHit: moveData.outcomes?.weakHit || moveData.weakHit || 'On a weak hit, achieve your goal at a cost.',
-            miss: moveData.outcomes?.miss || moveData.miss || 'On a miss, pay the price.'
-          },
-          isCustom: true
-        };
-
-        this.library.moves[customId] = newMove;
-        this.rulesets[ruleset.id].moves.push(customId);
+        const newMove = this.moves.create(data);
+        this.rulesets[ruleset.id].moves.push(newMove._id);
         this.persist();
+        this.library.persist();
 
-        console.log(`✨ Created Move [%c${customId}%c] in Global Library and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Move [%c${newMove._id}%c] in Global Library and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newMove;
       }
 
       deleteMove(moveId) {
-        const move = this.library.moves[moveId];
-        if (!move) {
-          console.error(`❌ Move "${moveId}" not found in Global Library.`);
-          return null;
-        }
-        if (!moveId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Core move [${moveId}] is immutable and cannot be soft deleted.`);
-          return null;
-        }
-
-        move.isDeleted = true;
-        move.deletedAt = new Date().toISOString();
-        move.deletedBy = "admin";
-
-        this.persist();
-        console.log(`🗑️ Soft deleted custom Move [%c${moveId}%c]`, 'color: #ef4444;', '');
+        const move = this.moves.softDelete(moveId);
+        if (!move) return null;
+        this.library.persist();
         return move;
       }
 
@@ -573,48 +765,19 @@
           return null;
         }
 
-        const assetData = typeof data === 'string' ? { name: data } : (data || {});
-        const name = assetData.name || 'Custom Asset';
-        const cleanName = String(name).toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/assets/${cleanName}_${Date.now()}`;
-
-        const newAsset = {
-          _id: customId,
-          name: name,
-          category: assetData.category || 'Custom Assets',
-          abilities: assetData.abilities || [
-            { text: assetData.ability1 || 'First ability text...', enabled: true },
-            { text: assetData.ability2 || 'Second ability text...', enabled: false },
-            { text: assetData.ability3 || 'Third ability text...', enabled: false }
-          ],
-          isCustom: true
-        };
-
-        this.library.assets[customId] = newAsset;
-        this.rulesets[ruleset.id].assets.push(customId);
+        const newAsset = this.assets.create(data);
+        this.rulesets[ruleset.id].assets.push(newAsset._id);
         this.persist();
+        this.library.persist();
 
-        console.log(`✨ Created Asset [%c${customId}%c] in Global Library and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Asset [%c${newAsset._id}%c] in Global Library and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newAsset;
       }
 
       deleteAsset(assetId) {
-        const asset = this.library.assets[assetId];
-        if (!asset) {
-          console.error(`❌ Asset "${assetId}" not found in Global Library.`);
-          return null;
-        }
-        if (!assetId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Core asset [${assetId}] is immutable and cannot be soft deleted.`);
-          return null;
-        }
-
-        asset.isDeleted = true;
-        asset.deletedAt = new Date().toISOString();
-        asset.deletedBy = "admin";
-
-        this.persist();
-        console.log(`🗑️ Soft deleted custom Asset [%c${assetId}%c]`, 'color: #ef4444;', '');
+        const asset = this.assets.softDelete(assetId);
+        if (!asset) return null;
+        this.library.persist();
         return asset;
       }
 
@@ -629,47 +792,19 @@
           return null;
         }
 
-        const oracleData = typeof data === 'string' ? { name: data } : (data || {});
-        const name = oracleData.name || 'Custom Oracle';
-        const cleanName = String(name).toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/oracles/${cleanName}_${Date.now()}`;
-
-        const newOracle = {
-          _id: customId,
-          name: name,
-          category: oracleData.category || 'Custom Oracles',
-          rows: oracleData.rows || [
-            { min: 1, max: 50, result: 'Outcome Option A' },
-            { min: 51, max: 100, result: 'Outcome Option B' }
-          ],
-          isCustom: true
-        };
-
-        this.library.oracles[customId] = newOracle;
-        this.rulesets[ruleset.id].oracles.push(customId);
+        const newOracle = this.oracles.create(data);
+        this.rulesets[ruleset.id].oracles.push(newOracle._id);
         this.persist();
+        this.library.persist();
 
-        console.log(`✨ Created Oracle [%c${customId}%c] in Global Library and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Oracle [%c${newOracle._id}%c] in Global Library and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newOracle;
       }
 
       deleteOracle(oracleId) {
-        const oracle = this.library.oracles[oracleId];
-        if (!oracle) {
-          console.error(`❌ Oracle "${oracleId}" not found in Global Library.`);
-          return null;
-        }
-        if (!oracleId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Core oracle [${oracleId}] is immutable and cannot be soft deleted.`);
-          return null;
-        }
-
-        oracle.isDeleted = true;
-        oracle.deletedAt = new Date().toISOString();
-        oracle.deletedBy = "admin";
-
-        this.persist();
-        console.log(`🗑️ Soft deleted custom Oracle [%c${oracleId}%c]`, 'color: #ef4444;', '');
+        const oracle = this.oracles.softDelete(oracleId);
+        if (!oracle) return null;
+        this.library.persist();
         return oracle;
       }
 
@@ -685,9 +820,9 @@
         }
 
         let type = null;
-        if (this.library.moves[entityId]) type = 'moves';
-        else if (this.library.assets[entityId]) type = 'assets';
-        else if (this.library.oracles[entityId]) type = 'oracles';
+        for (const [t, collection] of Object.entries(this.collectionsByType)) {
+          if (collection.has(entityId)) { type = t; break; }
+        }
 
         if (!type) {
           console.error(`❌ Entity "${entityId}" not found in Global Library.`);
@@ -750,28 +885,22 @@
         }
 
         let type = null;
-        let source = null;
-        if (this.library.moves[entityId]) { type = 'moves'; source = this.library.moves[entityId]; }
-        else if (this.library.assets[entityId]) { type = 'assets'; source = this.library.assets[entityId]; }
-        else if (this.library.oracles[entityId]) { type = 'oracles'; source = this.library.oracles[entityId]; }
+        for (const [t, collection] of Object.entries(this.collectionsByType)) {
+          if (collection.has(entityId)) { type = t; break; }
+        }
 
-        if (!source) {
+        if (!type) {
           console.error(`❌ Entity "${entityId}" not found in Global Library.`);
           return null;
         }
 
         const manifestList = this.rulesets[ruleset.id][type];
-        const cleanName = (source.name || 'entity').toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/${type}/${cleanName}_${Date.now()}`;
+        const clonedEntity = this.collectionsByType[type].cloneEntity(entityId);
 
-        const clonedEntity = JSON.parse(JSON.stringify(source));
-        clonedEntity._id = customId;
-        clonedEntity.isCustom = true;
-        this.library[type][customId] = clonedEntity;
-
-        manifestList.push(customId);
+        manifestList.push(clonedEntity._id);
         this.persist();
-        console.log(`➕ Cloned [%c${entityId}%c] -> [%c${customId}%c] and added to Ruleset "%c${ruleset.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #38bdf8;', '');
+        this.library.persist();
+        console.log(`➕ Cloned [%c${entityId}%c] -> [%c${clonedEntity._id}%c] and added to Ruleset "%c${ruleset.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #38bdf8;', '');
         return clonedEntity;
       }
 
@@ -787,12 +916,11 @@
         }
 
         let type = null;
-        let source = null;
-        if (this.library.moves[entityId]) { type = 'moves'; source = this.library.moves[entityId]; }
-        else if (this.library.assets[entityId]) { type = 'assets'; source = this.library.assets[entityId]; }
-        else if (this.library.oracles[entityId]) { type = 'oracles'; source = this.library.oracles[entityId]; }
+        for (const [t, collection] of Object.entries(this.collectionsByType)) {
+          if (collection.has(entityId)) { type = t; break; }
+        }
 
-        if (!source) {
+        if (!type) {
           console.error(`❌ Entity "${entityId}" not found in Global Library.`);
           return null;
         }
@@ -804,157 +932,143 @@
           return null;
         }
 
-        const cleanName = (source.name || 'entity').toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/${type}/${cleanName}_${Date.now()}`;
+        const clonedEntity = this.collectionsByType[type].cloneEntity(entityId);
 
-        const clonedEntity = JSON.parse(JSON.stringify(source));
-        clonedEntity._id = customId;
-        clonedEntity.isCustom = true;
-        this.library[type][customId] = clonedEntity;
-
-        manifestList[idx] = customId;
+        manifestList[idx] = clonedEntity._id;
         this.persist();
-        console.log(`🔀 Cloned [%c${entityId}%c] -> [%c${customId}%c] and REPLACED original in Ruleset "%c${ruleset.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #38bdf8;', '');
+        this.library.persist();
+        console.log(`🔀 Cloned [%c${entityId}%c] -> [%c${clonedEntity._id}%c] and REPLACED original in Ruleset "%c${ruleset.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #38bdf8;', '');
         return clonedEntity;
       }
 
       updateMove(moveId, field, value) {
-        const move = this.library.moves[moveId];
-        if (!move) {
-          console.error(`❌ Move "${moveId}" not found in Global Library.`);
-          return null;
-        }
-        if (!moveId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Cannot mutate immutable Core move [${moveId}]. Call app.rules.clone(rulesetName, "${moveId}") or app.rules.cloneAndReplace(rulesetName, "${moveId}") first!`);
-          return null;
-        }
-
-        const validFields = ['name', 'category', 'stat', 'trigger', 'strongHit', 'weakHit', 'miss'];
-        if (!validFields.includes(field)) {
-          console.error(`❌ Invalid field "${field}". Allowed fields are:\n  - ${validFields.join('\n  - ')}`);
-          return null;
-        }
-
-        if (typeof value !== 'string' || !value.trim()) {
-          console.error(`❌ Value for field "${field}" must be a non-empty string.`);
-          return null;
-        }
-
-        if (!move.outcomes) move.outcomes = { strongHit: '', weakHit: '', miss: '' };
-
-        switch (field) {
-          case 'name': move.name = value; break;
-          case 'category': move.category = value; break;
-          case 'stat': move.stat = value; break;
-          case 'trigger': move.trigger = value; break;
-          case 'strongHit': move.outcomes.strongHit = value; break;
-          case 'weakHit': move.outcomes.weakHit = value; break;
-          case 'miss': move.outcomes.miss = value; break;
-        }
-
-        this.persist();
-        console.log(`📝 Field "%c${field}%c" updated on Move [%c${moveId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
+        const move = this.moves.update(moveId, field, value);
+        if (!move) return null;
+        this.library.persist();
         return move;
       }
 
       updateAsset(assetId, field, value) {
-        const asset = this.library.assets[assetId];
-        if (!asset) {
-          console.error(`❌ Asset "${assetId}" not found in Global Library.`);
-          return null;
-        }
-        if (!assetId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Cannot mutate immutable Core asset [${assetId}]. Call app.rules.clone(rulesetName, "${assetId}") or app.rules.cloneAndReplace(rulesetName, "${assetId}") first!`);
-          return null;
-        }
-
-        const validFields = ['name', 'category', 'ability1', 'ability2', 'ability3'];
-        if (!validFields.includes(field)) {
-          console.error(`❌ Invalid field "${field}". Allowed fields are:\n  - ${validFields.join('\n  - ')}`);
-          return null;
-        }
-
-        if (typeof value !== 'string' || !value.trim()) {
-          console.error(`❌ Value for field "${field}" must be a non-empty string.`);
-          return null;
-        }
-
-        if (!Array.isArray(asset.abilities)) asset.abilities = [];
-
-        switch (field) {
-          case 'name': asset.name = value; break;
-          case 'category': asset.category = value; break;
-          case 'ability1':
-            if (!asset.abilities[0]) asset.abilities[0] = { text: '', enabled: true };
-            asset.abilities[0].text = value;
-            break;
-          case 'ability2':
-            if (!asset.abilities[1]) asset.abilities[1] = { text: '', enabled: false };
-            asset.abilities[1].text = value;
-            break;
-          case 'ability3':
-            if (!asset.abilities[2]) asset.abilities[2] = { text: '', enabled: false };
-            asset.abilities[2].text = value;
-            break;
-        }
-
-        this.persist();
-        console.log(`📝 Field "%c${field}%c" updated on Asset [%c${assetId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
+        const asset = this.assets.update(assetId, field, value);
+        if (!asset) return null;
+        this.library.persist();
         return asset;
       }
 
       updateOracle(oracleId, field, value) {
-        const oracle = this.library.oracles[oracleId];
-        if (!oracle) {
-          console.error(`❌ Oracle "${oracleId}" not found in Global Library.`);
-          return null;
-        }
-        if (!oracleId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Cannot mutate immutable Core oracle [${oracleId}]. Call app.rules.clone(rulesetName, "${oracleId}") or app.rules.cloneAndReplace(rulesetName, "${oracleId}") first!`);
-          return null;
-        }
-
-        const validFields = ['name', 'category', 'rows'];
-        if (!validFields.includes(field)) {
-          console.error(`❌ Invalid field "${field}". Allowed fields are:\n  - ${validFields.join('\n  - ')}`);
-          return null;
-        }
-
-        switch (field) {
-          case 'name':
-            if (typeof value !== 'string' || !value.trim()) {
-              console.error(`❌ Value for "name" must be a non-empty string.`);
-              return null;
-            }
-            oracle.name = value;
-            break;
-          case 'category':
-            if (typeof value !== 'string' || !value.trim()) {
-              console.error(`❌ Value for "category" must be a non-empty string.`);
-              return null;
-            }
-            oracle.category = value;
-            break;
-          case 'rows':
-            if (!Array.isArray(value)) {
-              console.error(`❌ Value for "rows" must be an array of table rows.`);
-              return null;
-            }
-            oracle.rows = value;
-            break;
-        }
-
-        this.persist();
-        console.log(`📝 Field "%c${field}%c" updated on Oracle [%c${oracleId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
+        const oracle = this.oracles.update(oracleId, field, value);
+        if (!oracle) return null;
+        this.library.persist();
         return oracle;
       }
     }
 
     class WorldManager {
-      constructor(storageAdapter, rulesetManager) {
+      constructor(storageAdapter, library) {
         this.storage = storageAdapter;
-        this.rulesManager = rulesetManager;
+        this.library = library;
         this.worldSettings = {};
+
+        this.truths = new LibraryCollection(() => this.library.data, 'truths', {
+          label: 'Truth', ownerNamespace: 'world', defaultName: 'Custom Truth',
+          validFields: ['name', 'category', 'options'],
+          buildDefaults: (data, customId) => {
+            const rawOptions = data.options || [
+              { text: data.option1 || 'First truth option description...', id: `${customId}/options/1` },
+              { text: data.option2 || 'Second truth option description...', id: `${customId}/options/2` },
+              { text: data.option3 || 'Third truth option description...', id: `${customId}/options/3` }
+            ];
+            return {
+              options: rawOptions.map((opt, idx) => ({
+                id: opt.id || `${customId}/options/${idx + 1}`,
+                text: opt.text || opt.name || `Option ${idx + 1}`,
+                description: opt.description || opt.text || ''
+              }))
+            };
+          },
+          applyField: (entity, field, value) => {
+            switch (field) {
+              case 'name':
+                if (typeof value !== 'string' || !value.trim()) return `❌ Value for "name" must be a non-empty string.`;
+                entity.name = value;
+                return null;
+              case 'category':
+                if (typeof value !== 'string' || !value.trim()) return `❌ Value for "category" must be a non-empty string.`;
+                entity.category = value;
+                return null;
+              case 'options':
+                if (!Array.isArray(value)) return `❌ Value for "options" must be an array of truth options.`;
+                entity.options = value.map((opt, idx) => ({
+                  id: opt.id || `${entity._id}/options/${idx + 1}`,
+                  text: opt.text || opt.name || `Option ${idx + 1}`,
+                  description: opt.description || opt.text || ''
+                }));
+                return null;
+            }
+          }
+        });
+
+        this.regions = new LibraryCollection(() => this.library.data, 'regions', {
+          label: 'Region', ownerNamespace: 'world', defaultName: 'Custom Region',
+          validFields: ['name', 'category', 'description'],
+          buildDefaults: (data) => ({ description: data.description || 'Description of this new custom region...' }),
+          applyField: (entity, field, value) => {
+            if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+            entity[field] = value;
+            return null;
+          }
+        });
+
+        this.places = new LibraryCollection(() => this.library.data, 'places', {
+          label: 'Place', ownerNamespace: 'world', defaultName: 'Custom Place',
+          validFields: ['name', 'category', 'description', 'regionId'],
+          buildDefaults: (data) => ({
+            description: data.description || '',
+            regionId: data.regionId || data.parentRegionId || data.region || null,
+            category: data.category || 'Custom Places'
+          }),
+          applyField: (entity, field, value) => {
+            if (field === 'regionId') {
+              entity.regionId = value || null;
+              return null;
+            }
+            if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+            entity[field] = value;
+            return null;
+          }
+        });
+
+        this.beings = new LibraryCollection(() => this.library.data, 'beings', {
+          label: 'Being', ownerNamespace: 'world', defaultName: 'Custom Being',
+          validFields: ['name', 'category', 'description', 'regions', 'locations'],
+          buildDefaults: (data) => {
+            const rawRegions = data.regions || (data.region ? [data.region] : []);
+            const rawLocations = data.locations || (data.location ? [data.location] : data.places || []);
+            return {
+              description: data.description || '',
+              category: data.category || data.type || 'NPC',
+              regions: Array.isArray(rawRegions) ? rawRegions : [rawRegions],
+              locations: Array.isArray(rawLocations) ? rawLocations : [rawLocations]
+            };
+          },
+          applyField: (entity, field, value) => {
+            if (field === 'regions' || field === 'locations') {
+              if (!Array.isArray(value)) return `❌ Value for "${field}" must be an array.`;
+              entity[field] = value;
+              return null;
+            }
+            if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+            entity[field] = value;
+            return null;
+          }
+        });
+
+        this.collectionsByType = {
+          truths: this.truths,
+          regions: this.regions,
+          places: this.places,
+          beings: this.beings
+        };
       }
 
       help() {
@@ -1123,54 +1237,19 @@
           return null;
         }
 
-        const truthData = typeof data === 'string' ? { name: data } : (data || {});
-        const name = truthData.name || 'Custom Truth';
-        const cleanName = String(name).toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/truths/${cleanName}_${Date.now()}`;
-
-        const rawOptions = truthData.options || [
-          { text: truthData.option1 || 'First truth option description...', id: `${customId}/options/1` },
-          { text: truthData.option2 || 'Second truth option description...', id: `${customId}/options/2` },
-          { text: truthData.option3 || 'Third truth option description...', id: `${customId}/options/3` }
-        ];
-
-        const newTruth = {
-          _id: customId,
-          name: name,
-          options: rawOptions.map((opt, idx) => ({
-            id: opt.id || `${customId}/options/${idx + 1}`,
-            text: opt.text || opt.name || `Option ${idx + 1}`,
-            description: opt.description || opt.text || ''
-          })),
-          isCustom: true
-        };
-
-        this.rulesManager.library.truths[customId] = newTruth;
-        this.worldSettings[world.id].truths.push(customId);
+        const newTruth = this.truths.create(data);
+        this.worldSettings[world.id].truths.push(newTruth._id);
         this.persist();
-        this.rulesManager.persist();
+        this.library.persist();
 
-        console.log(`✨ Created Truth [%c${customId}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Truth [%c${newTruth._id}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newTruth;
       }
 
       deleteTruth(truthId) {
-        const truth = this.rulesManager.library.truths[truthId];
-        if (!truth) {
-          console.error(`❌ Truth "${truthId}" not found in Global Library.`);
-          return null;
-        }
-        if (!truthId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Core truth [${truthId}] is immutable and cannot be soft deleted.`);
-          return null;
-        }
-
-        truth.isDeleted = true;
-        truth.deletedAt = new Date().toISOString();
-        truth.deletedBy = "admin";
-
-        this.rulesManager.persist();
-        console.log(`🗑️ Soft deleted custom Truth [%c${truthId}%c]`, 'color: #ef4444;', '');
+        const truth = this.truths.softDelete(truthId);
+        if (!truth) return null;
+        this.library.persist();
         return truth;
       }
 
@@ -1185,44 +1264,19 @@
           return null;
         }
 
-        const regionData = typeof data === 'string' ? { name: data } : (data || {});
-        const name = regionData.name || 'Custom Region';
-        const cleanName = String(name).toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/regions/${cleanName}_${Date.now()}`;
-
-        const newRegion = {
-          _id: customId,
-          name: name,
-          description: regionData.description || 'Description of this new custom region...',
-          isCustom: true
-        };
-
-        this.rulesManager.library.regions[customId] = newRegion;
-        this.worldSettings[world.id].regions.push(customId);
+        const newRegion = this.regions.create(data);
+        this.worldSettings[world.id].regions.push(newRegion._id);
         this.persist();
-        this.rulesManager.persist();
+        this.library.persist();
 
-        console.log(`✨ Created Region [%c${customId}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Region [%c${newRegion._id}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newRegion;
       }
 
       deleteRegion(regionId) {
-        const region = this.rulesManager.library.regions[regionId];
-        if (!region) {
-          console.error(`❌ Region "${regionId}" not found in Global Library.`);
-          return null;
-        }
-        if (!regionId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Core region [${regionId}] is immutable and cannot be soft deleted.`);
-          return null;
-        }
-
-        region.isDeleted = true;
-        region.deletedAt = new Date().toISOString();
-        region.deletedBy = "admin";
-
-        this.rulesManager.persist();
-        console.log(`🗑️ Soft deleted custom Region [%c${regionId}%c]`, 'color: #ef4444;', '');
+        const region = this.regions.softDelete(regionId);
+        if (!region) return null;
+        this.library.persist();
         return region;
       }
 
@@ -1237,49 +1291,19 @@
           return null;
         }
 
-        const placeData = typeof data === 'string' ? { name: data } : (data || {});
-        const name = placeData.name || 'Custom Place';
-        const cleanName = String(name).toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/places/${cleanName}_${Date.now()}`;
-
-        const newPlace = {
-          _id: customId,
-          name: name,
-          description: placeData.description || '',
-          regionId: placeData.regionId || placeData.parentRegionId || placeData.region || null,
-          category: placeData.category || 'Custom Places',
-          isCustom: true
-        };
-
-        if (!this.rulesManager.library.places) this.rulesManager.library.places = {};
-        if (!world.places) world.places = [];
-
-        this.rulesManager.library.places[customId] = newPlace;
-        this.worldSettings[world.id].places.push(customId);
+        const newPlace = this.places.create(data);
+        this.worldSettings[world.id].places.push(newPlace._id);
         this.persist();
-        this.rulesManager.persist();
+        this.library.persist();
 
-        console.log(`✨ Created Place [%c${customId}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Place [%c${newPlace._id}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newPlace;
       }
 
       deletePlace(placeId) {
-        const place = this.rulesManager.library.places?.[placeId];
-        if (!place) {
-          console.error(`❌ Place "${placeId}" not found in Global Library.`);
-          return null;
-        }
-        if (!placeId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Core place [${placeId}] is immutable and cannot be soft deleted.`);
-          return null;
-        }
-
-        place.isDeleted = true;
-        place.deletedAt = new Date().toISOString();
-        place.deletedBy = "admin";
-
-        this.rulesManager.persist();
-        console.log(`🗑️ Soft deleted custom Place [%c${placeId}%c]`, 'color: #ef4444;', '');
+        const place = this.places.softDelete(placeId);
+        if (!place) return null;
+        this.library.persist();
         return place;
       }
 
@@ -1294,53 +1318,19 @@
           return null;
         }
 
-        const beingData = typeof data === 'string' ? { name: data } : (data || {});
-        const name = beingData.name || 'Custom Being';
-        const cleanName = String(name).toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/beings/${cleanName}_${Date.now()}`;
-
-        const rawRegions = beingData.regions || (beingData.region ? [beingData.region] : []);
-        const rawLocations = beingData.locations || (beingData.location ? [beingData.location] : beingData.places || []);
-
-        const newBeing = {
-          _id: customId,
-          name: name,
-          description: beingData.description || '',
-          category: beingData.category || beingData.type || 'NPC',
-          regions: Array.isArray(rawRegions) ? rawRegions : [rawRegions],
-          locations: Array.isArray(rawLocations) ? rawLocations : [rawLocations],
-          isCustom: true
-        };
-
-        if (!this.rulesManager.library.beings) this.rulesManager.library.beings = {};
-        if (!world.beings) world.beings = [];
-
-        this.rulesManager.library.beings[customId] = newBeing;
-        this.worldSettings[world.id].beings.push(customId);
+        const newBeing = this.beings.create(data);
+        this.worldSettings[world.id].beings.push(newBeing._id);
         this.persist();
-        this.rulesManager.persist();
+        this.library.persist();
 
-        console.log(`✨ Created Being [%c${customId}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Being [%c${newBeing._id}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newBeing;
       }
 
       deleteBeing(beingId) {
-        const being = this.rulesManager.library.beings?.[beingId];
-        if (!being) {
-          console.error(`❌ Being "${beingId}" not found in Global Library.`);
-          return null;
-        }
-        if (!beingId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Core being [${beingId}] is immutable and cannot be soft deleted.`);
-          return null;
-        }
-
-        being.isDeleted = true;
-        being.deletedAt = new Date().toISOString();
-        being.deletedBy = "admin";
-
-        this.rulesManager.persist();
-        console.log(`🗑️ Soft deleted custom Being [%c${beingId}%c]`, 'color: #ef4444;', '');
+        const being = this.beings.softDelete(beingId);
+        if (!being) return null;
+        this.library.persist();
         return being;
       }
 
@@ -1356,10 +1346,9 @@
         }
 
         let type = null;
-        if (this.rulesManager.library.truths?.[entityId]) type = 'truths';
-        else if (this.rulesManager.library.regions?.[entityId]) type = 'regions';
-        else if (this.rulesManager.library.places?.[entityId]) type = 'places';
-        else if (this.rulesManager.library.beings?.[entityId]) type = 'beings';
+        for (const [t, collection] of Object.entries(this.collectionsByType)) {
+          if (collection.has(entityId)) { type = t; break; }
+        }
 
         if (!type) {
           console.error(`❌ Entity "${entityId}" not found in Global Library (truths/regions/places/beings).`);
@@ -1391,10 +1380,9 @@
         }
 
         let type = null;
-        if (world.truths?.includes(entityId)) type = 'truths';
-        else if (world.regions?.includes(entityId)) type = 'regions';
-        else if (world.places?.includes(entityId)) type = 'places';
-        else if (world.beings?.includes(entityId)) type = 'beings';
+        for (const t of Object.keys(this.collectionsByType)) {
+          if (world[t]?.includes(entityId)) { type = t; break; }
+        }
 
         if (!type) {
           console.error(`❌ Entity "${entityId}" is not active in world setting "${world.name}".`);
@@ -1424,32 +1412,24 @@
         }
 
         let type = null;
-        let source = null;
-        if (this.rulesManager.library.truths?.[entityId]) { type = 'truths'; source = this.rulesManager.library.truths[entityId]; }
-        else if (this.rulesManager.library.regions?.[entityId]) { type = 'regions'; source = this.rulesManager.library.regions[entityId]; }
-        else if (this.rulesManager.library.places?.[entityId]) { type = 'places'; source = this.rulesManager.library.places[entityId]; }
-        else if (this.rulesManager.library.beings?.[entityId]) { type = 'beings'; source = this.rulesManager.library.beings[entityId]; }
+        for (const [t, collection] of Object.entries(this.collectionsByType)) {
+          if (collection.has(entityId)) { type = t; break; }
+        }
 
-        if (!source) {
+        if (!type) {
           console.error(`❌ Entity "${entityId}" not found in Global Library.`);
           return null;
         }
 
         if (!this.worldSettings[world.id][type]) this.worldSettings[world.id][type] = [];
         const manifestList = this.worldSettings[world.id][type];
-        const cleanName = (source.name || 'entity').toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/${type}/${cleanName}_${Date.now()}`;
 
-        const clonedEntity = JSON.parse(JSON.stringify(source));
-        clonedEntity._id = customId;
-        clonedEntity.isCustom = true;
-        if (!this.rulesManager.library[type]) this.rulesManager.library[type] = {};
-        this.rulesManager.library[type][customId] = clonedEntity;
+        const clonedEntity = this.collectionsByType[type].cloneEntity(entityId);
 
-        manifestList.push(customId);
+        manifestList.push(clonedEntity._id);
         this.persist();
-        this.rulesManager.persist();
-        console.log(`➕ Cloned [%c${entityId}%c] -> [%c${customId}%c] and added to World Setting "%c${world.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #ec4899;', '');
+        this.library.persist();
+        console.log(`➕ Cloned [%c${entityId}%c] -> [%c${clonedEntity._id}%c] and added to World Setting "%c${world.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #ec4899;', '');
         return clonedEntity;
       }
 
@@ -1465,13 +1445,11 @@
         }
 
         let type = null;
-        let source = null;
-        if (this.rulesManager.library.truths?.[entityId]) { type = 'truths'; source = this.rulesManager.library.truths[entityId]; }
-        else if (this.rulesManager.library.regions?.[entityId]) { type = 'regions'; source = this.rulesManager.library.regions[entityId]; }
-        else if (this.rulesManager.library.places?.[entityId]) { type = 'places'; source = this.rulesManager.library.places[entityId]; }
-        else if (this.rulesManager.library.beings?.[entityId]) { type = 'beings'; source = this.rulesManager.library.beings[entityId]; }
+        for (const [t, collection] of Object.entries(this.collectionsByType)) {
+          if (collection.has(entityId)) { type = t; break; }
+        }
 
-        if (!source) {
+        if (!type) {
           console.error(`❌ Entity "${entityId}" not found in Global Library.`);
           return null;
         }
@@ -1483,178 +1461,88 @@
           return null;
         }
 
-        const cleanName = (source.name || 'entity').toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/${type}/${cleanName}_${Date.now()}`;
+        const clonedEntity = this.collectionsByType[type].cloneEntity(entityId);
 
-        const clonedEntity = JSON.parse(JSON.stringify(source));
-        clonedEntity._id = customId;
-        clonedEntity.isCustom = true;
-        this.rulesManager.library[type][customId] = clonedEntity;
-
-        manifestList[idx] = customId;
+        manifestList[idx] = clonedEntity._id;
         this.persist();
-        this.rulesManager.persist();
-        console.log(`🔀 Cloned [%c${entityId}%c] -> [%c${customId}%c] and REPLACED original in World Setting "%c${world.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #ec4899;', '');
+        this.library.persist();
+        console.log(`🔀 Cloned [%c${entityId}%c] -> [%c${clonedEntity._id}%c] and REPLACED original in World Setting "%c${world.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #ec4899;', '');
         return clonedEntity;
       }
 
       updateTruth(truthId, field, value) {
-        const truth = this.rulesManager.library.truths?.[truthId];
-        if (!truth) {
-          console.error(`❌ Truth "${truthId}" not found in Global Library.`);
-          return null;
-        }
-        if (!truthId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Cannot mutate immutable Core truth [${truthId}]. Call app.world.clone(worldName, "${truthId}") or app.world.cloneAndReplace(worldName, "${truthId}") first!`);
-          return null;
-        }
-
-        const validFields = ['name', 'category', 'options'];
-        if (!validFields.includes(field)) {
-          console.error(`❌ Invalid field "${field}". Allowed fields are:\n  - ${validFields.join('\n  - ')}`);
-          return null;
-        }
-
-        switch (field) {
-          case 'name':
-            if (typeof value !== 'string' || !value.trim()) {
-              console.error(`❌ Value for "name" must be a non-empty string.`);
-              return null;
-            }
-            truth.name = value;
-            break;
-          case 'category':
-            if (typeof value !== 'string' || !value.trim()) {
-              console.error(`❌ Value for "category" must be a non-empty string.`);
-              return null;
-            }
-            truth.category = value;
-            break;
-          case 'options':
-            if (!Array.isArray(value)) {
-              console.error(`❌ Value for "options" must be an array of truth options.`);
-              return null;
-            }
-            truth.options = value.map((opt, idx) => ({
-              id: opt.id || `${truthId}/options/${idx + 1}`,
-              text: opt.text || opt.name || `Option ${idx + 1}`,
-              description: opt.description || opt.text || ''
-            }));
-            break;
-        }
-
-        this.rulesManager.persist();
-        console.log(`📝 Field "%c${field}%c" updated on Truth [%c${truthId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
+        const truth = this.truths.update(truthId, field, value);
+        if (!truth) return null;
+        this.library.persist();
         return truth;
       }
 
       updateRegion(regionId, field, value) {
-        const region = this.rulesManager.library.regions?.[regionId];
-        if (!region) {
-          console.error(`❌ Region "${regionId}" not found in Global Library.`);
-          return null;
-        }
-        if (!regionId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Cannot mutate immutable Core region [${regionId}]. Call app.world.clone(worldName, "${regionId}") or app.world.cloneAndReplace(worldName, "${regionId}") first!`);
-          return null;
-        }
-
-        const validFields = ['name', 'category', 'description'];
-        if (!validFields.includes(field)) {
-          console.error(`❌ Invalid field "${field}". Allowed fields are:\n  - ${validFields.join('\n  - ')}`);
-          return null;
-        }
-
-        if (typeof value !== 'string' || !value.trim()) {
-          console.error(`❌ Value for field "${field}" must be a non-empty string.`);
-          return null;
-        }
-
-        switch (field) {
-          case 'name': region.name = value; break;
-          case 'category': region.category = value; break;
-          case 'description': region.description = value; break;
-        }
-
-        this.rulesManager.persist();
-        console.log(`📝 Field "%c${field}%c" updated on Region [%c${regionId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
+        const region = this.regions.update(regionId, field, value);
+        if (!region) return null;
+        this.library.persist();
         return region;
       }
 
       updatePlace(placeId, field, value) {
-        const place = this.rulesManager.library.places?.[placeId];
-        if (!place) {
-          console.error(`❌ Place "${placeId}" not found in Global Library.`);
-          return null;
-        }
-        if (!placeId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Cannot mutate immutable Core place [${placeId}]. Call app.world.clone(worldName, "${placeId}") or app.world.cloneAndReplace(worldName, "${placeId}") first!`);
-          return null;
-        }
-
-        const validFields = ['name', 'category', 'description', 'regionId'];
-        if (!validFields.includes(field)) {
-          console.error(`❌ Invalid field "${field}". Allowed fields are:\n  - ${validFields.join('\n  - ')}`);
-          return null;
-        }
-
-        if (field === 'regionId') {
-          place.regionId = value || null;
-        } else {
-          if (typeof value !== 'string' || !value.trim()) {
-            console.error(`❌ Value for field "${field}" must be a non-empty string.`);
-            return null;
-          }
-          place[field] = value;
-        }
-
-        this.rulesManager.persist();
-        console.log(`📝 Field "%c${field}%c" updated on Place [%c${placeId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
+        const place = this.places.update(placeId, field, value);
+        if (!place) return null;
+        this.library.persist();
         return place;
       }
 
       updateBeing(beingId, field, value) {
-        const being = this.rulesManager.library.beings?.[beingId];
-        if (!being) {
-          console.error(`❌ Being "${beingId}" not found in Global Library.`);
-          return null;
-        }
-        if (!beingId.startsWith('custom/')) {
-          console.error(`🛡️ Guard Triggered: Cannot mutate immutable Core being [${beingId}]. Call app.world.clone(worldName, "${beingId}") or app.world.cloneAndReplace(worldName, "${beingId}") first!`);
-          return null;
-        }
-
-        const validFields = ['name', 'category', 'description', 'regions', 'locations'];
-        if (!validFields.includes(field)) {
-          console.error(`❌ Invalid field "${field}". Allowed fields are:\n  - ${validFields.join('\n  - ')}`);
-          return null;
-        }
-
-        if (field === 'regions' || field === 'locations') {
-          if (!Array.isArray(value)) {
-            console.error(`❌ Value for "${field}" must be an array.`);
-            return null;
-          }
-          being[field] = value;
-        } else {
-          if (typeof value !== 'string' || !value.trim()) {
-            console.error(`❌ Value for field "${field}" must be a non-empty string.`);
-            return null;
-          }
-          being[field] = value;
-        }
-
-        this.rulesManager.persist();
-        console.log(`📝 Field "%c${field}%c" updated on Being [%c${beingId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
+        const being = this.beings.update(beingId, field, value);
+        if (!being) return null;
+        this.library.persist();
         return being;
       }
     }
 
     class CharacterManager {
-      constructor(storageAdapter, rulesetManager, campaignManager = null) {
+      constructor(storageAdapter, library, campaignManager = null) {
         this.storage = storageAdapter;
-        this.rulesManager = rulesetManager;
+        this.library = library;
         this.campaignManager = campaignManager;
+
+        this.characters = new LibraryCollection(() => this.library.data, 'characters', {
+          label: 'Character', defaultName: 'Custom Character',
+          buildDefaults: (data) => ({
+            description: data.description || '',
+            stats: {
+              edge: data.stats?.edge ?? 1,
+              heart: data.stats?.heart ?? 1,
+              iron: data.stats?.iron ?? 1,
+              shadow: data.stats?.shadow ?? 1,
+              wits: data.stats?.wits ?? 1
+            },
+            meters: {
+              health: { current: data.meters?.health?.current ?? 5, max: data.meters?.health?.max ?? 5 },
+              spirit: { current: data.meters?.spirit?.current ?? 5, max: data.meters?.spirit?.max ?? 5 },
+              supply: { current: data.meters?.supply?.current ?? 5, max: data.meters?.supply?.max ?? 5 },
+              momentum: {
+                current: data.meters?.momentum?.current ?? 2,
+                max: data.meters?.momentum?.max ?? 10,
+                min: data.meters?.momentum?.min ?? -6,
+                reset: data.meters?.momentum?.reset ?? 2
+              }
+            },
+            debilities: {
+              wounded: Boolean(data.debilities?.wounded),
+              shaken: Boolean(data.debilities?.shaken),
+              unprepared: Boolean(data.debilities?.unprepared),
+              encumbered: Boolean(data.debilities?.encumbered),
+              maimed: Boolean(data.debilities?.maimed),
+              corrupted: Boolean(data.debilities?.corrupted),
+              cursed: Boolean(data.debilities?.cursed),
+              tormented: Boolean(data.debilities?.tormented)
+            },
+            experience: {
+              earned: data.experience?.earned ?? 0,
+              spent: data.experience?.spent ?? 0
+            }
+          })
+        });
       }
 
       setCampaignManager(campaignManager) {
@@ -1680,14 +1568,7 @@
       }
 
       getCharacter(idOrName) {
-        if (!idOrName) return null;
-        const chars = this.rulesManager.library.characters || {};
-        let character = chars[idOrName];
-        if (!character) {
-          const lower = String(idOrName).toLowerCase();
-          character = Object.values(chars).find(c => c && (c._id === idOrName || (c.name && String(c.name).toLowerCase() === lower))) || null;
-        }
-
+        const character = this.characters.getByIdOrName(idOrName);
         if (!character) return null;
 
         const self = this;
@@ -1714,8 +1595,7 @@
       }
 
       getAllCharacters() {
-        const chars = this.rulesManager.library.characters || {};
-        return Object.values(chars).map(c => ({
+        return Object.values(this.characters.records).map(c => ({
           id: c._id,
           name: c.name,
           stats: c.stats,
@@ -1727,81 +1607,27 @@
       }
 
       createCharacter(data, campaignIdOrName = null) {
-        const charData = typeof data === 'string' ? { name: data } : (data || {});
-        const name = charData.name || 'Custom Character';
-        const cleanName = String(name).toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/characters/${cleanName}_${Date.now()}`;
+        const newCharacter = this.characters.create(data);
+        this.library.persist();
 
-        const newCharacter = {
-          _id: customId,
-          name: name,
-          description: charData.description || '',
-          stats: {
-            edge: charData.stats?.edge ?? 1,
-            heart: charData.stats?.heart ?? 1,
-            iron: charData.stats?.iron ?? 1,
-            shadow: charData.stats?.shadow ?? 1,
-            wits: charData.stats?.wits ?? 1
-          },
-          meters: {
-            health: { current: charData.meters?.health?.current ?? 5, max: charData.meters?.health?.max ?? 5 },
-            spirit: { current: charData.meters?.spirit?.current ?? 5, max: charData.meters?.spirit?.max ?? 5 },
-            supply: { current: charData.meters?.supply?.current ?? 5, max: charData.meters?.supply?.max ?? 5 },
-            momentum: {
-              current: charData.meters?.momentum?.current ?? 2,
-              max: charData.meters?.momentum?.max ?? 10,
-              min: charData.meters?.momentum?.min ?? -6,
-              reset: charData.meters?.momentum?.reset ?? 2
-            }
-          },
-          debilities: {
-            wounded: Boolean(charData.debilities?.wounded),
-            shaken: Boolean(charData.debilities?.shaken),
-            unprepared: Boolean(charData.debilities?.unprepared),
-            encumbered: Boolean(charData.debilities?.encumbered),
-            maimed: Boolean(charData.debilities?.maimed),
-            corrupted: Boolean(charData.debilities?.corrupted),
-            cursed: Boolean(charData.debilities?.cursed),
-            tormented: Boolean(charData.debilities?.tormented)
-          },
-          experience: {
-            earned: charData.experience?.earned ?? 0,
-            spent: charData.experience?.spent ?? 0
-          },
-          isCustom: true
-        };
-
-        if (!this.rulesManager.library.characters) this.rulesManager.library.characters = {};
-        this.rulesManager.library.characters[customId] = newCharacter;
-        this.rulesManager.persist();
-
-        console.log(`✨ Created Character [%c${customId}%c] "${name}" in Global Library`, 'color: #10b981;', '');
+        console.log(`✨ Created Character [%c${newCharacter._id}%c] "${newCharacter.name}" in Global Library`, 'color: #10b981;', '');
 
         if (campaignIdOrName && this.campaignManager) {
-          this.campaignManager.addCharacterToCampaign(campaignIdOrName, customId);
+          this.campaignManager.addCharacterToCampaign(campaignIdOrName, newCharacter._id);
         }
 
-        return this.getCharacter(customId);
+        return this.getCharacter(newCharacter._id);
       }
 
       deleteCharacter(characterId) {
-        const character = this.rulesManager.library.characters?.[characterId];
-        if (!character) {
-          console.error(`❌ Character "${characterId}" not found in Global Library.`);
-          return null;
-        }
-
-        character.isDeleted = true;
-        character.deletedAt = new Date().toISOString();
-        character.deletedBy = "admin";
-
-        this.rulesManager.persist();
-        console.log(`🗑️ Soft deleted custom Character [%c${characterId}%c]`, 'color: #ef4444;', '');
+        const character = this.characters.softDelete(characterId);
+        if (!character) return null;
+        this.library.persist();
         return character;
       }
 
       updateCharacter(characterId, field, value) {
-        const character = this.rulesManager.library.characters?.[characterId];
+        const character = this.library.data.characters?.[characterId];
         if (!character) {
           console.error(`❌ Character "${characterId}" not found in Global Library.`);
           return null;
@@ -1823,13 +1649,13 @@
           character.description = String(value || '');
         }
 
-        this.rulesManager.persist();
+        this.library.persist();
         console.log(`📝 Updated "%c${field}%c" on Character [%c${characterId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       updateStat(characterId, statName, newValue) {
-        const character = this.rulesManager.library.characters?.[characterId];
+        const character = this.library.data.characters?.[characterId];
         if (!character) {
           console.error(`❌ Character "${characterId}" not found in Global Library.`);
           return null;
@@ -1849,13 +1675,13 @@
         }
 
         character.stats[cleanStat] = numVal;
-        this.rulesManager.persist();
+        this.library.persist();
         console.log(`📊 Updated stat "%c${cleanStat}%c" to %c${numVal}%c on Character [%c${characterId}%c]`, 'color: #38bdf8;', '', 'color: #10b981; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       setMeter(characterId, meterName, value) {
-        const character = this.rulesManager.library.characters?.[characterId];
+        const character = this.library.data.characters?.[characterId];
         if (!character) {
           console.error(`❌ Character "${characterId}" not found in Global Library.`);
           return null;
@@ -1873,68 +1699,68 @@
         const clamped = Math.max(min, Math.min(max, Number(value) || 0));
 
         meter.current = clamped;
-        this.rulesManager.persist();
+        this.library.persist();
         console.log(`🔋 Meter "%c${cleanMeter}%c" set to %c${clamped}%c (${clamped}/${max}) on Character [%c${characterId}%c]`, 'color: #38bdf8;', '', 'color: #10b981; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       increaseHealth(characterId, amount = 1) {
-        const char = this.rulesManager.library.characters?.[characterId];
+        const char = this.library.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'health', (char.meters.health.current || 0) + Number(amount));
       }
 
       decreaseHealth(characterId, amount = 1) {
-        const char = this.rulesManager.library.characters?.[characterId];
+        const char = this.library.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'health', (char.meters.health.current || 0) - Number(amount));
       }
 
       increaseSpirit(characterId, amount = 1) {
-        const char = this.rulesManager.library.characters?.[characterId];
+        const char = this.library.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'spirit', (char.meters.spirit.current || 0) + Number(amount));
       }
 
       decreaseSpirit(characterId, amount = 1) {
-        const char = this.rulesManager.library.characters?.[characterId];
+        const char = this.library.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'spirit', (char.meters.spirit.current || 0) - Number(amount));
       }
 
       increaseSupply(characterId, amount = 1) {
-        const char = this.rulesManager.library.characters?.[characterId];
+        const char = this.library.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'supply', (char.meters.supply.current || 0) + Number(amount));
       }
 
       decreaseSupply(characterId, amount = 1) {
-        const char = this.rulesManager.library.characters?.[characterId];
+        const char = this.library.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'supply', (char.meters.supply.current || 0) - Number(amount));
       }
 
       increaseMomentum(characterId, amount = 1) {
-        const char = this.rulesManager.library.characters?.[characterId];
+        const char = this.library.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'momentum', (char.meters.momentum.current || 0) + Number(amount));
       }
 
       decreaseMomentum(characterId, amount = 1) {
-        const char = this.rulesManager.library.characters?.[characterId];
+        const char = this.library.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'momentum', (char.meters.momentum.current || 0) - Number(amount));
       }
 
       resetMomentum(characterId) {
-        const char = this.rulesManager.library.characters?.[characterId];
+        const char = this.library.data.characters?.[characterId];
         if (!char) return null;
         const resetVal = char.meters.momentum.reset ?? 2;
         return this.setMeter(characterId, 'momentum', resetVal);
       }
 
       applyDebility(characterId, debilityName) {
-        const character = this.rulesManager.library.characters?.[characterId];
+        const character = this.library.data.characters?.[characterId];
         if (!character) {
           console.error(`❌ Character "${characterId}" not found in Global Library.`);
           return null;
@@ -1949,13 +1775,13 @@
         }
 
         character.debilities[cleanDebility] = true;
-        this.rulesManager.persist();
+        this.library.persist();
         console.log(`⚠️ Applied debility "%c${cleanDebility}%c" to Character [%c${characterId}%c]`, 'color: #ef4444; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       removeDebility(characterId, debilityName) {
-        const character = this.rulesManager.library.characters?.[characterId];
+        const character = this.library.data.characters?.[characterId];
         if (!character) {
           console.error(`❌ Character "${characterId}" not found in Global Library.`);
           return null;
@@ -1970,13 +1796,13 @@
         }
 
         character.debilities[cleanDebility] = false;
-        this.rulesManager.persist();
+        this.library.persist();
         console.log(`✨ Cleared debility "%c${cleanDebility}%c" from Character [%c${characterId}%c]`, 'color: #10b981; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       addExperience(characterId, amount = 1) {
-        const character = this.rulesManager.library.characters?.[characterId];
+        const character = this.library.data.characters?.[characterId];
         if (!character) {
           console.error(`❌ Character "${characterId}" not found in Global Library.`);
           return null;
@@ -1984,13 +1810,13 @@
 
         const qty = Math.max(0, Number(amount) || 0);
         character.experience.earned = (character.experience.earned || 0) + qty;
-        this.rulesManager.persist();
+        this.library.persist();
         console.log(`⭐ Added %c${qty}%c XP earned (Total Earned: ${character.experience.earned}) to Character [%c${characterId}%c]`, 'color: #f59e0b; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       spendExperience(characterId, amount = 1) {
-        const character = this.rulesManager.library.characters?.[characterId];
+        const character = this.library.data.characters?.[characterId];
         if (!character) {
           console.error(`❌ Character "${characterId}" not found in Global Library.`);
           return null;
@@ -2006,18 +1832,19 @@
         }
 
         character.experience.spent = currentSpent + qty;
-        this.rulesManager.persist();
+        this.library.persist();
         console.log(`🌟 Spent %c${qty}%c XP (Total Spent: ${character.experience.spent}/${earned}) on Character [%c${characterId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
     }
 
     class CampaignManager {
-      constructor(storageAdapter, rulesetManager, worldManager, characterManager) {
+      constructor(storageAdapter, rulesetManager, worldManager, characterManager, library) {
         this.storage = storageAdapter;
         this.rulesManager = rulesetManager;
         this.worldManager = worldManager;
         this.characterManager = characterManager;
+        this.library = library;
         this.campaigns = {};
 
         const cached = this.storage.load();
@@ -2227,7 +2054,7 @@
         if (!ruleset) return {};
         const activeMoves = {};
         for (const id of ruleset.moves || []) {
-          if (this.rulesManager.library.moves[id]) activeMoves[id] = this.rulesManager.library.moves[id];
+          if (this.library.data.moves[id]) activeMoves[id] = this.library.data.moves[id];
         }
         return activeMoves;
       }
@@ -2243,7 +2070,7 @@
           console.error(`❌ Move "${moveId}" is not active in campaign ruleset "${campaign.rulesetId}".`);
           return null;
         }
-        return this.rulesManager.library.moves[moveId] || null;
+        return this.library.data.moves[moveId] || null;
       }
 
       getCampaignAssets(campaignIdOrName) {
@@ -2256,7 +2083,7 @@
         if (!ruleset) return {};
         const activeAssets = {};
         for (const id of ruleset.assets || []) {
-          if (this.rulesManager.library.assets[id]) activeAssets[id] = this.rulesManager.library.assets[id];
+          if (this.library.data.assets[id]) activeAssets[id] = this.library.data.assets[id];
         }
         return activeAssets;
       }
@@ -2272,7 +2099,7 @@
           console.error(`❌ Asset "${assetId}" is not active in campaign ruleset "${campaign.rulesetId}".`);
           return null;
         }
-        return this.rulesManager.library.assets[assetId] || null;
+        return this.library.data.assets[assetId] || null;
       }
 
       getCampaignOracles(campaignIdOrName) {
@@ -2285,7 +2112,7 @@
         if (!ruleset) return {};
         const activeOracles = {};
         for (const id of ruleset.oracles || []) {
-          if (this.rulesManager.library.oracles[id]) activeOracles[id] = this.rulesManager.library.oracles[id];
+          if (this.library.data.oracles[id]) activeOracles[id] = this.library.data.oracles[id];
         }
         return activeOracles;
       }
@@ -2301,7 +2128,7 @@
           console.error(`❌ Oracle "${oracleId}" is not active in campaign ruleset "${campaign.rulesetId}".`);
           return null;
         }
-        return this.rulesManager.library.oracles[oracleId] || null;
+        return this.library.data.oracles[oracleId] || null;
       }
 
       getCampaignTruths(campaignIdOrName) {
@@ -2314,7 +2141,7 @@
         if (!world) return {};
         const activeTruths = {};
         for (const id of world.truths || []) {
-          if (this.rulesManager.library.truths[id]) activeTruths[id] = this.rulesManager.library.truths[id];
+          if (this.library.data.truths[id]) activeTruths[id] = this.library.data.truths[id];
         }
         return activeTruths;
       }
@@ -2330,7 +2157,7 @@
           console.error(`❌ Truth "${truthId}" is not active in campaign world setting "${campaign.worldId}".`);
           return null;
         }
-        return this.rulesManager.library.truths[truthId] || null;
+        return this.library.data.truths[truthId] || null;
       }
 
       getCampaignRegions(campaignIdOrName) {
@@ -2343,7 +2170,7 @@
         if (!world) return {};
         const activeRegions = {};
         for (const id of world.regions || []) {
-          if (this.rulesManager.library.regions[id]) activeRegions[id] = this.rulesManager.library.regions[id];
+          if (this.library.data.regions[id]) activeRegions[id] = this.library.data.regions[id];
         }
         return activeRegions;
       }
@@ -2359,7 +2186,7 @@
           console.error(`❌ Region "${regionId}" is not active in campaign world setting "${campaign.worldId}".`);
           return null;
         }
-        return this.rulesManager.library.regions[regionId] || null;
+        return this.library.data.regions[regionId] || null;
       }
 
       getCampaignPlaces(campaignIdOrName) {
@@ -2372,7 +2199,7 @@
         if (!world) return {};
         const activePlaces = {};
         for (const id of world.places || []) {
-          if (this.rulesManager.library.places?.[id]) activePlaces[id] = this.rulesManager.library.places[id];
+          if (this.library.data.places?.[id]) activePlaces[id] = this.library.data.places[id];
         }
         return activePlaces;
       }
@@ -2388,7 +2215,7 @@
           console.error(`❌ Place "${placeId}" is not active in campaign world setting "${campaign.worldId}".`);
           return null;
         }
-        return this.rulesManager.library.places?.[placeId] || null;
+        return this.library.data.places?.[placeId] || null;
       }
 
       getCampaignBeings(campaignIdOrName) {
@@ -2401,7 +2228,7 @@
         if (!world) return {};
         const activeBeings = {};
         for (const id of world.beings || []) {
-          if (this.rulesManager.library.beings?.[id]) activeBeings[id] = this.rulesManager.library.beings[id];
+          if (this.library.data.beings?.[id]) activeBeings[id] = this.library.data.beings[id];
         }
         return activeBeings;
       }
@@ -2417,7 +2244,7 @@
           console.error(`❌ Being "${beingId}" is not active in campaign world setting "${campaign.worldId}".`);
           return null;
         }
-        return this.rulesManager.library.beings?.[beingId] || null;
+        return this.library.data.beings?.[beingId] || null;
       }
 
       selectTruth(campaignIdOrName, truthId, optionIdOrText = null) {
@@ -2485,15 +2312,28 @@
     }
 
     class VowManager {
-      constructor(storageAdapter, rulesetManager, campaignManager = null, characterManager = null) {
+      constructor(storageAdapter, library, campaignManager = null, characterManager = null) {
         this.storage = storageAdapter;
-        this.rulesManager = rulesetManager;
+        this.library = library;
         this.campaignManager = campaignManager;
         this.characterManager = characterManager;
 
-        if (!this.rulesManager.library.vows) {
-          this.rulesManager.library.vows = {};
-        }
+        this.vows = new LibraryCollection(() => this.library.data, 'vows', {
+          label: 'Vow', defaultName: 'New Vow',
+          buildDefaults: (data) => {
+            const validRanks = ['troublesome', 'dangerous', 'formidable', 'extreme', 'epic'];
+            const rank = validRanks.includes(String(data.rank).toLowerCase()) ? String(data.rank).toLowerCase() : 'dangerous';
+            return {
+              description: data.description || '',
+              campaignId: data.campaignId || null,
+              rank: rank,
+              ticks: Math.max(0, Math.min(40, Number(data.ticks) || 0)),
+              characterIds: data.characterIds || [],
+              status: 'active',
+              createdAt: new Date().toISOString()
+            };
+          }
+        });
       }
 
       setCampaignManager(campaignManager) {
@@ -2521,14 +2361,7 @@
       }
 
       getVow(idOrName) {
-        if (!idOrName) return null;
-        const vows = this.rulesManager.library.vows || {};
-        let vow = vows[idOrName];
-        if (!vow) {
-          const lower = String(idOrName).toLowerCase();
-          vow = Object.values(vows).find(v => v && (v._id === idOrName || (v.name && String(v.name).toLowerCase() === lower))) || null;
-        }
-
+        const vow = this.vows.getByIdOrName(idOrName);
         if (!vow) return null;
 
         const self = this;
@@ -2548,8 +2381,7 @@
       }
 
       getAllVows(campaignIdFilter = null) {
-        const vows = this.rulesManager.library.vows || {};
-        return Object.values(vows)
+        return Object.values(this.vows.records)
           .filter(v => !campaignIdFilter || v.campaignId === campaignIdFilter)
           .map(v => ({
             id: v._id,
@@ -2572,9 +2404,6 @@
         }
 
         const vowData = typeof data === 'string' ? { name: data } : (data || {});
-        const name = vowData.name || 'New Vow';
-        const cleanName = String(name).toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const customId = `custom/vows/${cleanName}_${Date.now()}`;
 
         const initialPlayers = [];
         const rawPlayers = Array.isArray(characterIds) ? characterIds : [characterIds];
@@ -2590,32 +2419,15 @@
           }
         }
 
-        const validRanks = ['troublesome', 'dangerous', 'formidable', 'extreme', 'epic'];
-        const rank = validRanks.includes(String(vowData.rank).toLowerCase()) ? String(vowData.rank).toLowerCase() : 'dangerous';
+        const newVow = this.vows.create({ ...vowData, campaignId: campaignId || null, characterIds: initialPlayers });
+        this.library.persist();
 
-        const newVow = {
-          _id: customId,
-          name: name,
-          description: vowData.description || '',
-          campaignId: campaignId || null,
-          rank: rank,
-          ticks: Math.max(0, Math.min(40, Number(vowData.ticks) || 0)),
-          characterIds: initialPlayers,
-          status: 'active',
-          createdAt: new Date().toISOString(),
-          isCustom: true
-        };
-
-        if (!this.rulesManager.library.vows) this.rulesManager.library.vows = {};
-        this.rulesManager.library.vows[customId] = newVow;
-        this.rulesManager.persist();
-
-        console.log(`✨ Swore Vow [%c${customId}%c] "${name}" (Rank: ${rank}, Players: ${initialPlayers.length})`, 'color: #8b5cf6; font-weight: bold;', '');
-        return this.getVow(customId);
+        console.log(`✨ Swore Vow [%c${newVow._id}%c] "${newVow.name}" (Rank: ${newVow.rank}, Players: ${newVow.characterIds.length})`, 'color: #8b5cf6; font-weight: bold;', '');
+        return this.getVow(newVow._id);
       }
 
       updateVow(vowId, field, value) {
-        const vow = this.rulesManager.library.vows?.[vowId];
+        const vow = this.library.data.vows?.[vowId];
         if (!vow) {
           console.error(`❌ Vow "${vowId}" not found in Global Library.`);
           return null;
@@ -2639,13 +2451,13 @@
           vow[field] = String(value || '');
         }
 
-        this.rulesManager.persist();
+        this.library.persist();
         console.log(`📝 Updated "%c${field}%c" to "${value}" on Vow [%c${vowId}%c]`, 'color: #38bdf8;', '', 'color: #8b5cf6;', '');
         return this.getVow(vowId);
       }
 
       markProgress(vowId, steps = 1) {
-        const vow = this.rulesManager.library.vows?.[vowId];
+        const vow = this.library.data.vows?.[vowId];
         if (!vow) {
           console.error(`❌ Vow "${vowId}" not found in Global Library.`);
           return null;
@@ -2664,7 +2476,7 @@
         const newTicks = Math.min(40, (vow.ticks || 0) + addedTicks);
 
         vow.ticks = newTicks;
-        this.rulesManager.persist();
+        this.library.persist();
 
         const boxes = Math.floor(newTicks / 4);
         console.log(`⚔️ Marked progress on Vow [%c${vowId}%c]: +${addedTicks} ticks -> ${newTicks}/40 ticks (${boxes}/10 boxes)`, 'color: #10b981; font-weight: bold;', '');
@@ -2672,7 +2484,7 @@
       }
 
       setTicks(vowId, amount) {
-        const vow = this.rulesManager.library.vows?.[vowId];
+        const vow = this.library.data.vows?.[vowId];
         if (!vow) {
           console.error(`❌ Vow "${vowId}" not found in Global Library.`);
           return null;
@@ -2680,14 +2492,14 @@
 
         const clamped = Math.max(0, Math.min(40, Number(amount) || 0));
         vow.ticks = clamped;
-        this.rulesManager.persist();
+        this.library.persist();
 
         console.log(`🔋 Set Vow [%c${vowId}%c] progress to ${clamped}/40 ticks (${Math.floor(clamped / 4)}/10 boxes)`, 'color: #38bdf8;', '');
         return this.getVow(vowId);
       }
 
       fulfillVow(vowId) {
-        const vow = this.rulesManager.library.vows?.[vowId];
+        const vow = this.library.data.vows?.[vowId];
         if (!vow) {
           console.error(`❌ Vow "${vowId}" not found in Global Library.`);
           return null;
@@ -2695,14 +2507,14 @@
 
         vow.status = 'fulfilled';
         vow.fulfilledAt = new Date().toISOString();
-        this.rulesManager.persist();
+        this.library.persist();
 
         console.log(`🏆 Vow [%c${vowId}%c] FULFILLED! Sworn oath satisfied.`, 'color: #f59e0b; font-weight: bold;', '');
         return this.getVow(vowId);
       }
 
       forsakeVow(vowId) {
-        const vow = this.rulesManager.library.vows?.[vowId];
+        const vow = this.library.data.vows?.[vowId];
         if (!vow) {
           console.error(`❌ Vow "${vowId}" not found in Global Library.`);
           return null;
@@ -2710,14 +2522,14 @@
 
         vow.status = 'forsaken';
         vow.forsakenAt = new Date().toISOString();
-        this.rulesManager.persist();
+        this.library.persist();
 
         console.log(`💀 Vow [%c${vowId}%c] FORSAKEN! Pay the Price.`, 'color: #ef4444; font-weight: bold;', '');
         return this.getVow(vowId);
       }
 
       addPlayer(vowId, characterIdOrName) {
-        const vow = this.rulesManager.library.vows?.[vowId];
+        const vow = this.library.data.vows?.[vowId];
         if (!vow) {
           console.error(`❌ Vow "${vowId}" not found in Global Library.`);
           return null;
@@ -2736,7 +2548,7 @@
         }
 
         vow.characterIds.push(charId);
-        this.rulesManager.persist();
+        this.library.persist();
 
         console.log(`👤 Linked Player [%c${charId}%c] to Vow "%c${vow.name}%c"`, 'color: #10b981;', '', 'color: #8b5cf6;', '');
         return this.getVow(vowId);
@@ -2747,7 +2559,7 @@
       }
 
       removePlayer(vowId, characterIdOrName) {
-        const vow = this.rulesManager.library.vows?.[vowId];
+        const vow = this.library.data.vows?.[vowId];
         if (!vow) {
           console.error(`❌ Vow "${vowId}" not found in Global Library.`);
           return null;
@@ -2765,14 +2577,14 @@
         }
 
         vow.characterIds = vow.characterIds.filter(id => id !== charId);
-        this.rulesManager.persist();
+        this.library.persist();
 
         console.log(`👤 Unlinked Player [%c${charId}%c] from Vow "%c${vow.name}%c"`, 'color: #ef4444;', '', 'color: #8b5cf6;', '');
         return this.getVow(vowId);
       }
 
       deleteVow(vowId) {
-        const vow = this.rulesManager.library.vows?.[vowId];
+        const vow = this.library.data.vows?.[vowId];
         if (!vow) {
           console.error(`❌ Vow "${vowId}" not found in Global Library.`);
           return null;
@@ -2782,7 +2594,7 @@
         vow.deletedAt = new Date().toISOString();
         vow.deletedBy = "admin";
 
-        this.rulesManager.persist();
+        this.library.persist();
         console.log(`🗑️ Soft deleted Vow [%c${vowId}%c]`, 'color: #ef4444;', '');
         return vow;
       }
@@ -2861,12 +2673,13 @@
     class IronswornApp {
       constructor() {
         this.storage = new StorageAdapter();
-        this.rules = new RulesetManager(this.storage);
-        this.world = new WorldManager(this.storage, this.rules);
-        this.characters = new CharacterManager(this.storage, this.rules);
-        this.campaigns = new CampaignManager(this.storage, this.rules, this.world, this.characters);
+        this.library = new Library(this.storage);
+        this.rules = new RulesetManager(this.storage, this.library);
+        this.world = new WorldManager(this.storage, this.library);
+        this.characters = new CharacterManager(this.storage, this.library);
+        this.campaigns = new CampaignManager(this.storage, this.rules, this.world, this.characters, this.library);
         this.characters.setCampaignManager(this.campaigns);
-        this.vows = new VowManager(this.storage, this.rules, this.campaigns, this.characters);
+        this.vows = new VowManager(this.storage, this.library, this.campaigns, this.characters);
         this.fs = new FileSystemAdapter();
         this.activeFileHandle = null;
       }
@@ -2914,6 +2727,7 @@
 
         const modules = [
           { name: 'app (IronswornApp)', ref: this },
+          { name: 'app.library (Library)', ref: this.library },
           { name: 'app.rules (RulesetManager)', ref: this.rules },
           { name: 'app.world (WorldManager)', ref: this.world },
           { name: 'app.characters (CharacterManager)', ref: this.characters },
@@ -2976,12 +2790,12 @@
 
         const { payload, fileHandle } = result;
 
-        if (payload.library) this.rules.library = payload.library;
+        if (payload.library) this.library.replace(payload.library);
         if (payload.rulesets) this.rules.rulesets = payload.rulesets;
         if (payload.worldSettings) this.world.worldSettings = payload.worldSettings;
         if (payload.campaigns) this.campaigns.campaigns = payload.campaigns;
 
-        this.rules.normalizeLibrarySchema();
+        this.library.persist();
         this.rules.persist();
         this.world.persist();
         this.campaigns.persist();
