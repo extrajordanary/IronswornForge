@@ -52,20 +52,20 @@
       }
     }
 
-    // Base CRUD + validation for entities that live inside Library.data[type]
+    // Base CRUD + validation for entities that live inside Database.data[type]
     // (moves, assets, oracles, truths, regions, places, beings, characters, vows).
     // Managers own the "attach to parent manifest" step, since that differs per type.
-    class LibraryCollection {
-      constructor(getLibrary, type, config) {
-        this.getLibrary = getLibrary;
+    class Table {
+      constructor(getDatabase, type, config) {
+        this.getDatabase = getDatabase;
         this.type = type;
         this.config = config;
       }
 
       get records() {
-        const library = this.getLibrary();
-        if (!library[this.type]) library[this.type] = {};
-        return library[this.type];
+        const database = this.getDatabase();
+        if (!database[this.type]) database[this.type] = {};
+        return database[this.type];
       }
 
       has(id) {
@@ -103,7 +103,7 @@
       update(id, field, value) {
         const entity = this.records[id];
         if (!entity) {
-          console.error(`❌ ${this.config.label} "${id}" not found in Global Library.`);
+          console.error(`❌ ${this.config.label} "${id}" not found.`);
           return null;
         }
         if (!id.startsWith('custom/')) {
@@ -129,7 +129,7 @@
       softDelete(id) {
         const entity = this.records[id];
         if (!entity) {
-          console.error(`❌ ${this.config.label} "${id}" not found in Global Library.`);
+          console.error(`❌ ${this.config.label} "${id}" not found.`);
           return null;
         }
         if (!id.startsWith('custom/')) {
@@ -159,8 +159,8 @@
     }
 
     // The shared entity store for every manager. Rulesets, world settings, campaigns,
-    // and vows are all just collections of pointers (ID arrays) into this Library.
-    class Library {
+    // and vows are all just collections of pointers (ID arrays) into this Database.
+    class Database {
       constructor(storageAdapter) {
         this.storage = storageAdapter;
         this.data = {
@@ -193,19 +193,19 @@
         const existing = this.storage.load() || {};
         this.storage.save({
           ...existing,
-          library: this.data
+          database: this.data
         });
       }
     }
 
     class RulesetManager {
-      constructor(storageAdapter, library) {
+      constructor(storageAdapter, database) {
         this.storage = storageAdapter;
-        this.library = library;
+        this.database = database;
         // Ruleset manifests holding entity ID arrays
         this.rulesets = {};
 
-        this.moves = new LibraryCollection(() => this.library.data, 'moves', {
+        this.moves = new Table(() => this.database.data, 'moves', {
           label: 'Move', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Move',
           validFields: ['name', 'category', 'stat', 'trigger', 'strongHit', 'weakHit', 'miss'],
           buildDefaults: (data) => ({
@@ -234,7 +234,7 @@
           }
         });
 
-        this.assets = new LibraryCollection(() => this.library.data, 'assets', {
+        this.assets = new Table(() => this.database.data, 'assets', {
           label: 'Asset', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Asset',
           validFields: ['name', 'category', 'ability1', 'ability2', 'ability3'],
           buildDefaults: (data) => ({
@@ -268,7 +268,7 @@
           }
         });
 
-        this.oracles = new LibraryCollection(() => this.library.data, 'oracles', {
+        this.oracles = new Table(() => this.database.data, 'oracles', {
           label: 'Oracle', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Oracle',
           validFields: ['name', 'category', 'rows'],
           buildDefaults: (data) => ({
@@ -306,23 +306,23 @@
       help() {
         console.group('%c RulesetManager API Commands', 'color: #3b82f6; font-weight: bold; font-size: 13px;');
         console.log('%c.loadCoreDataset()', 'color: #10b981; font-weight: bold;', '- Loads core dataset from LocalStorage or fetches via CDN');
-        console.log('%c.refreshCoreLibrary()', 'color: #10b981; font-weight: bold;', '- Force re-fetches latest @datasworn core package from CDN');
+        console.log('%c.refreshCoreDatabase()', 'color: #10b981; font-weight: bold;', '- Force re-fetches latest @datasworn core package from CDN');
         console.log('%c.getRuleset(idOrName)', 'color: #10b981; font-weight: bold;', '- Returns ruleset manifest object with contextual CRUD methods');
         console.log('%c.getAllRulesets()', 'color: #10b981; font-weight: bold;', '- Returns summary array of all ruleset manifests');
         console.log('%c.createRuleset(newName, sourceIdOrName)', 'color: #10b981; font-weight: bold;', '- Creates a new custom ruleset manifest by cloning a base default');
         console.log('%c.cloneRuleset(sourceIdOrName, newName)', 'color: #10b981; font-weight: bold;', '- Clones a ruleset manifest');
         console.log('%c.updateRuleset(rulesetIdOrName, field, value)', 'color: #10b981; font-weight: bold;', '- Updates metadata on custom ruleset');
         console.log('%c.deleteRuleset(rulesetIdOrName)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom ruleset manifest');
-        console.log('%c.createMove(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom move in library & attaches to ruleset');
+        console.log('%c.createMove(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom move in database & attaches to ruleset');
         console.log('%c.deleteMove(moveId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom move');
-        console.log('%c.createAsset(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom asset in library & attaches to ruleset');
+        console.log('%c.createAsset(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom asset in database & attaches to ruleset');
         console.log('%c.deleteAsset(assetId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom asset');
-        console.log('%c.createOracle(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom oracle in library & attaches to ruleset');
+        console.log('%c.createOracle(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom oracle in database & attaches to ruleset');
         console.log('%c.deleteOracle(oracleId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom oracle');
-        console.log('%c.addToRuleset(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Adds an existing library entity ID to a custom ruleset manifest');
+        console.log('%c.addToRuleset(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Adds an existing database entity ID to a custom ruleset manifest');
         console.log('%c.removeFromRuleset(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Removes an entity ID from a custom ruleset manifest');
-        console.log('%c.clone(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into Global Library and appends new custom ID to ruleset manifest');
-        console.log('%c.cloneAndReplace(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into Global Library and REPLACES original ID in ruleset manifest');
+        console.log('%c.clone(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into storage and appends new custom ID to ruleset manifest');
+        console.log('%c.cloneAndReplace(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into storage and REPLACES original ID in ruleset manifest');
         console.log('%c.updateMove(moveId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom move ("name", "category", "stat", "trigger", "strongHit", "weakHit", "miss")');
         console.log('%c.updateAsset(assetId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom asset ("name", "category", "ability1", "ability2", "ability3")');
         console.log('%c.updateOracle(oracleId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom oracle ("name", "category", "rows")');
@@ -331,11 +331,11 @@
 
       async loadCoreDataset() {
         const cached = this.storage.load();
-        if (cached && cached.library && cached.rulesets && cached.rulesets['ironsworn-core']) {
-          console.log('%c📦 Core dataset & Global Library loaded from LocalStorage.', 'color: #38bdf8;');
-          this.library.replace(cached.library);
+        if (cached && cached.database && cached.rulesets && cached.rulesets['ironsworn-core']) {
+          console.log('%c📦 Core dataset & storage loaded from LocalStorage.', 'color: #38bdf8;');
+          this.database.replace(cached.database);
           this.rulesets = cached.rulesets;
-          return { ruleset: this.rulesets['ironsworn-core'], library: this.library.data };
+          return { ruleset: this.rulesets['ironsworn-core'], database: this.database.data };
         }
 
         console.log('%c🌐 LocalStorage data missing. Fetching @datasworn/ironsworn-classic package via CDN...', 'color: #f59e0b;');
@@ -345,7 +345,7 @@
           const res = await fetch('https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json');
           if (!res.ok) throw new Error(`HTTP status ${res.status}`);
           const rawDatasworn = await res.json();
-          coreResult = this.transformDataswornToLibrary(rawDatasworn);
+          coreResult = this.transformDataswornToDatabase(rawDatasworn);
           console.log('%c✅ Successfully fetched and loaded @datasworn/ironsworn-classic package!', 'color: #10b981;');
         } catch (err) {
           console.error('❌ Fetching online core dataset from Datasworn CDN failed:', err);
@@ -354,44 +354,44 @@
 
         if (!coreResult) return null;
 
-        this.library.replace(coreResult.library);
+        this.database.replace(coreResult.database);
         this.rulesets = cached?.rulesets || {};
         this.rulesets[coreResult.ruleset.id] = coreResult.ruleset;
         this.persist();
-        this.library.persist();
+        this.database.persist();
         return coreResult;
       }
 
-      async refreshCoreLibrary() {
+      async refreshCoreDatabase() {
         console.log('%c🌐 Re-fetching official @datasworn/ironsworn-classic dataset from CDN...', 'color: #f59e0b;');
         try {
           const res = await fetch('https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json');
           if (!res.ok) throw new Error(`HTTP status ${res.status}`);
           const rawDatasworn = await res.json();
-          const coreResult = this.transformDataswornToLibrary(rawDatasworn);
+          const coreResult = this.transformDataswornToDatabase(rawDatasworn);
 
           if (!coreResult) return null;
 
-          Object.assign(this.library.data.moves, coreResult.library.moves);
-          Object.assign(this.library.data.assets, coreResult.library.assets);
-          Object.assign(this.library.data.oracles, coreResult.library.oracles);
-          Object.assign(this.library.data.truths, coreResult.library.truths);
-          Object.assign(this.library.data.regions, coreResult.library.regions);
+          Object.assign(this.database.data.moves, coreResult.database.moves);
+          Object.assign(this.database.data.assets, coreResult.database.assets);
+          Object.assign(this.database.data.oracles, coreResult.database.oracles);
+          Object.assign(this.database.data.truths, coreResult.database.truths);
+          Object.assign(this.database.data.regions, coreResult.database.regions);
 
-          this.library.normalizeSchema();
+          this.database.normalizeSchema();
           this.rulesets[coreResult.ruleset.id] = coreResult.ruleset;
 
           this.persist();
-          this.library.persist();
+          this.database.persist();
           console.log('%c✅ Successfully refreshed official Core dataset from Datasworn CDN!', 'color: #10b981;');
-          return { ruleset: coreResult.ruleset, worldSetting: coreResult.worldSetting, library: this.library.data };
+          return { ruleset: coreResult.ruleset, worldSetting: coreResult.worldSetting, database: this.database.data };
         } catch (err) {
           console.error('❌ Failed to refresh Core dataset from Datasworn CDN:', err);
           return null;
         }
       }
 
-      transformDataswornToLibrary(raw) {
+      transformDataswornToDatabase(raw) {
         const moves = {};
         const assets = {};
         const oracles = {};
@@ -555,7 +555,7 @@
         if (raw.atlas) parseRegions(raw.atlas);
         if (raw.regions) parseRegions(raw.regions);
 
-        const library = { moves, assets, oracles, truths, regions, places, beings, characters, vows };
+        const database = { moves, assets, oracles, truths, regions, places, beings, characters, vows };
 
         const coreRuleset = {
           id: "ironsworn-core",
@@ -563,9 +563,9 @@
           version: raw.version || "1.0.0",
           isCustom: false,
           clonedFromId: null,
-          moves: Object.keys(library.moves),
-          assets: Object.keys(library.assets),
-          oracles: Object.keys(library.oracles)
+          moves: Object.keys(database.moves),
+          assets: Object.keys(database.assets),
+          oracles: Object.keys(database.oracles)
         };
 
         const coreWorldSetting = {
@@ -574,13 +574,13 @@
           version: "1.0.0",
           isCustom: false,
           clonedFromId: null,
-          truths: Object.keys(library.truths),
-          regions: Object.keys(library.regions),
-          places: Object.keys(library.places),
-          beings: Object.keys(library.beings)
+          truths: Object.keys(database.truths),
+          regions: Object.keys(database.regions),
+          places: Object.keys(database.places),
+          beings: Object.keys(database.beings)
         };
 
-        return { library, ruleset: coreRuleset, worldSetting: coreWorldSetting };
+        return { database, ruleset: coreRuleset, worldSetting: coreWorldSetting };
       }
 
       async init() {
@@ -715,16 +715,16 @@
         const newMove = this.moves.create(data);
         this.rulesets[ruleset.id].moves.push(newMove._id);
         this.persist();
-        this.library.persist();
+        this.database.persist();
 
-        console.log(`✨ Created Move [%c${newMove._id}%c] in Global Library and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Move [%c${newMove._id}%c] in storage and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newMove;
       }
 
       deleteMove(moveId) {
         const move = this.moves.softDelete(moveId);
         if (!move) return null;
-        this.library.persist();
+        this.database.persist();
         return move;
       }
 
@@ -742,16 +742,16 @@
         const newAsset = this.assets.create(data);
         this.rulesets[ruleset.id].assets.push(newAsset._id);
         this.persist();
-        this.library.persist();
+        this.database.persist();
 
-        console.log(`✨ Created Asset [%c${newAsset._id}%c] in Global Library and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Asset [%c${newAsset._id}%c] in storage and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newAsset;
       }
 
       deleteAsset(assetId) {
         const asset = this.assets.softDelete(assetId);
         if (!asset) return null;
-        this.library.persist();
+        this.database.persist();
         return asset;
       }
 
@@ -769,16 +769,16 @@
         const newOracle = this.oracles.create(data);
         this.rulesets[ruleset.id].oracles.push(newOracle._id);
         this.persist();
-        this.library.persist();
+        this.database.persist();
 
-        console.log(`✨ Created Oracle [%c${newOracle._id}%c] in Global Library and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Oracle [%c${newOracle._id}%c] in storage and attached to Ruleset "%c${ruleset.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newOracle;
       }
 
       deleteOracle(oracleId) {
         const oracle = this.oracles.softDelete(oracleId);
         if (!oracle) return null;
-        this.library.persist();
+        this.database.persist();
         return oracle;
       }
 
@@ -799,7 +799,7 @@
         }
 
         if (!type) {
-          console.error(`❌ Entity "${entityId}" not found in Global Library.`);
+          console.error(`❌ Entity "${entityId}" not found.`);
           return null;
         }
 
@@ -864,7 +864,7 @@
         }
 
         if (!type) {
-          console.error(`❌ Entity "${entityId}" not found in Global Library.`);
+          console.error(`❌ Entity "${entityId}" not found.`);
           return null;
         }
 
@@ -873,7 +873,7 @@
 
         manifestList.push(clonedEntity._id);
         this.persist();
-        this.library.persist();
+        this.database.persist();
         console.log(`➕ Cloned [%c${entityId}%c] -> [%c${clonedEntity._id}%c] and added to Ruleset "%c${ruleset.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #38bdf8;', '');
         return clonedEntity;
       }
@@ -895,7 +895,7 @@
         }
 
         if (!type) {
-          console.error(`❌ Entity "${entityId}" not found in Global Library.`);
+          console.error(`❌ Entity "${entityId}" not found.`);
           return null;
         }
 
@@ -910,7 +910,7 @@
 
         manifestList[idx] = clonedEntity._id;
         this.persist();
-        this.library.persist();
+        this.database.persist();
         console.log(`🔀 Cloned [%c${entityId}%c] -> [%c${clonedEntity._id}%c] and REPLACED original in Ruleset "%c${ruleset.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #38bdf8;', '');
         return clonedEntity;
       }
@@ -918,32 +918,32 @@
       updateMove(moveId, field, value) {
         const move = this.moves.update(moveId, field, value);
         if (!move) return null;
-        this.library.persist();
+        this.database.persist();
         return move;
       }
 
       updateAsset(assetId, field, value) {
         const asset = this.assets.update(assetId, field, value);
         if (!asset) return null;
-        this.library.persist();
+        this.database.persist();
         return asset;
       }
 
       updateOracle(oracleId, field, value) {
         const oracle = this.oracles.update(oracleId, field, value);
         if (!oracle) return null;
-        this.library.persist();
+        this.database.persist();
         return oracle;
       }
     }
 
     class WorldManager {
-      constructor(storageAdapter, library) {
+      constructor(storageAdapter, database) {
         this.storage = storageAdapter;
-        this.library = library;
+        this.database = database;
         this.worldSettings = {};
 
-        this.truths = new LibraryCollection(() => this.library.data, 'truths', {
+        this.truths = new Table(() => this.database.data, 'truths', {
           label: 'Truth', ownerNamespace: 'world', defaultName: 'Custom Truth',
           validFields: ['name', 'category', 'options'],
           buildDefaults: (data, customId) => {
@@ -982,7 +982,7 @@
           }
         });
 
-        this.regions = new LibraryCollection(() => this.library.data, 'regions', {
+        this.regions = new Table(() => this.database.data, 'regions', {
           label: 'Region', ownerNamespace: 'world', defaultName: 'Custom Region',
           validFields: ['name', 'category', 'description'],
           buildDefaults: (data) => ({ description: data.description || 'Description of this new custom region...' }),
@@ -993,7 +993,7 @@
           }
         });
 
-        this.places = new LibraryCollection(() => this.library.data, 'places', {
+        this.places = new Table(() => this.database.data, 'places', {
           label: 'Place', ownerNamespace: 'world', defaultName: 'Custom Place',
           validFields: ['name', 'category', 'description', 'regionId'],
           buildDefaults: (data) => ({
@@ -1012,7 +1012,7 @@
           }
         });
 
-        this.beings = new LibraryCollection(() => this.library.data, 'beings', {
+        this.beings = new Table(() => this.database.data, 'beings', {
           label: 'Being', ownerNamespace: 'world', defaultName: 'Custom Being',
           validFields: ['name', 'category', 'description', 'regions', 'locations'],
           buildDefaults: (data) => {
@@ -1053,18 +1053,18 @@
         console.log('%c.cloneWorldSettings(sourceIdOrName, newName)', 'color: #10b981; font-weight: bold;', '- Clones a world setting manifest');
         console.log('%c.updateWorldSettings(worldIdOrName, field, value)', 'color: #10b981; font-weight: bold;', '- Updates metadata on custom world setting');
         console.log('%c.deleteWorldSettings(worldIdOrName)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom world setting manifest');
-        console.log('%c.createTruth(worldIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom truth in library & attaches to world setting');
+        console.log('%c.createTruth(worldIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom truth in database & attaches to world setting');
         console.log('%c.deleteTruth(truthId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom truth');
-        console.log('%c.createRegion(worldIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom region in library & attaches to world setting');
+        console.log('%c.createRegion(worldIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom region in database & attaches to world setting');
         console.log('%c.deleteRegion(regionId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom region');
-        console.log('%c.createPlace(worldIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom place in library & attaches to world setting');
+        console.log('%c.createPlace(worldIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom place in database & attaches to world setting');
         console.log('%c.deletePlace(placeId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom place');
-        console.log('%c.createBeing(worldIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom being (NPC/Creature) in library & attaches to world setting');
+        console.log('%c.createBeing(worldIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom being (NPC/Creature) in database & attaches to world setting');
         console.log('%c.deleteBeing(beingId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom being');
         console.log('%c.addToWorldSettings(worldIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Adds truth/region/place/being ID to custom world settings manifest');
         console.log('%c.removeFromWorldSettings(worldIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Removes entity ID from custom world settings manifest');
-        console.log('%c.clone(worldIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into library and appends ID to world settings manifest');
-        console.log('%c.cloneAndReplace(worldIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into library and REPLACES original ID in world settings manifest');
+        console.log('%c.clone(worldIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into database and appends ID to world settings manifest');
+        console.log('%c.cloneAndReplace(worldIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into database and REPLACES original ID in world settings manifest');
         console.log('%c.updateTruth(truthId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom truth ("name", "category", "options")');
         console.log('%c.updateRegion(regionId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom region ("name", "category", "description")');
         console.log('%c.updatePlace(placeId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom place ("name", "category", "description", "regionId")');
@@ -1214,16 +1214,16 @@
         const newTruth = this.truths.create(data);
         this.worldSettings[world.id].truths.push(newTruth._id);
         this.persist();
-        this.library.persist();
+        this.database.persist();
 
-        console.log(`✨ Created Truth [%c${newTruth._id}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Truth [%c${newTruth._id}%c] in storage and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newTruth;
       }
 
       deleteTruth(truthId) {
         const truth = this.truths.softDelete(truthId);
         if (!truth) return null;
-        this.library.persist();
+        this.database.persist();
         return truth;
       }
 
@@ -1241,16 +1241,16 @@
         const newRegion = this.regions.create(data);
         this.worldSettings[world.id].regions.push(newRegion._id);
         this.persist();
-        this.library.persist();
+        this.database.persist();
 
-        console.log(`✨ Created Region [%c${newRegion._id}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Region [%c${newRegion._id}%c] in storage and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newRegion;
       }
 
       deleteRegion(regionId) {
         const region = this.regions.softDelete(regionId);
         if (!region) return null;
-        this.library.persist();
+        this.database.persist();
         return region;
       }
 
@@ -1268,16 +1268,16 @@
         const newPlace = this.places.create(data);
         this.worldSettings[world.id].places.push(newPlace._id);
         this.persist();
-        this.library.persist();
+        this.database.persist();
 
-        console.log(`✨ Created Place [%c${newPlace._id}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Place [%c${newPlace._id}%c] in storage and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newPlace;
       }
 
       deletePlace(placeId) {
         const place = this.places.softDelete(placeId);
         if (!place) return null;
-        this.library.persist();
+        this.database.persist();
         return place;
       }
 
@@ -1295,16 +1295,16 @@
         const newBeing = this.beings.create(data);
         this.worldSettings[world.id].beings.push(newBeing._id);
         this.persist();
-        this.library.persist();
+        this.database.persist();
 
-        console.log(`✨ Created Being [%c${newBeing._id}%c] in Global Library and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+        console.log(`✨ Created Being [%c${newBeing._id}%c] in storage and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
         return newBeing;
       }
 
       deleteBeing(beingId) {
         const being = this.beings.softDelete(beingId);
         if (!being) return null;
-        this.library.persist();
+        this.database.persist();
         return being;
       }
 
@@ -1325,7 +1325,7 @@
         }
 
         if (!type) {
-          console.error(`❌ Entity "${entityId}" not found in Global Library (truths/regions/places/beings).`);
+          console.error(`❌ Entity "${entityId}" not found (truths/regions/places/beings).`);
           return null;
         }
 
@@ -1391,7 +1391,7 @@
         }
 
         if (!type) {
-          console.error(`❌ Entity "${entityId}" not found in Global Library.`);
+          console.error(`❌ Entity "${entityId}" not found.`);
           return null;
         }
 
@@ -1402,7 +1402,7 @@
 
         manifestList.push(clonedEntity._id);
         this.persist();
-        this.library.persist();
+        this.database.persist();
         console.log(`➕ Cloned [%c${entityId}%c] -> [%c${clonedEntity._id}%c] and added to World Setting "%c${world.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #ec4899;', '');
         return clonedEntity;
       }
@@ -1424,7 +1424,7 @@
         }
 
         if (!type) {
-          console.error(`❌ Entity "${entityId}" not found in Global Library.`);
+          console.error(`❌ Entity "${entityId}" not found.`);
           return null;
         }
 
@@ -1439,7 +1439,7 @@
 
         manifestList[idx] = clonedEntity._id;
         this.persist();
-        this.library.persist();
+        this.database.persist();
         console.log(`🔀 Cloned [%c${entityId}%c] -> [%c${clonedEntity._id}%c] and REPLACED original in World Setting "%c${world.name}%c"`, 'color: #f59e0b;', '', 'color: #10b981;', '', 'color: #ec4899;', '');
         return clonedEntity;
       }
@@ -1447,39 +1447,39 @@
       updateTruth(truthId, field, value) {
         const truth = this.truths.update(truthId, field, value);
         if (!truth) return null;
-        this.library.persist();
+        this.database.persist();
         return truth;
       }
 
       updateRegion(regionId, field, value) {
         const region = this.regions.update(regionId, field, value);
         if (!region) return null;
-        this.library.persist();
+        this.database.persist();
         return region;
       }
 
       updatePlace(placeId, field, value) {
         const place = this.places.update(placeId, field, value);
         if (!place) return null;
-        this.library.persist();
+        this.database.persist();
         return place;
       }
 
       updateBeing(beingId, field, value) {
         const being = this.beings.update(beingId, field, value);
         if (!being) return null;
-        this.library.persist();
+        this.database.persist();
         return being;
       }
     }
 
     class CharacterManager {
-      constructor(storageAdapter, library, campaignManager = null) {
+      constructor(storageAdapter, database, campaignManager = null) {
         this.storage = storageAdapter;
-        this.library = library;
+        this.database = database;
         this.campaignManager = campaignManager;
 
-        this.characters = new LibraryCollection(() => this.library.data, 'characters', {
+        this.characters = new Table(() => this.database.data, 'characters', {
           label: 'Character', defaultName: 'Custom Character',
           buildDefaults: (data) => ({
             description: data.description || '',
@@ -1527,7 +1527,7 @@
         console.group('%c CharacterManager API Commands', 'color: #06b6d4; font-weight: bold; font-size: 13px;');
         console.log('%c.getCharacter(idOrName)', 'color: #10b981; font-weight: bold;', '- Returns character sheet object with bound CRUD methods');
         console.log('%c.getAllCharacters()', 'color: #10b981; font-weight: bold;', '- Returns summary array of all character sheets');
-        console.log('%c.createCharacter(data, campaignIdOrName)', 'color: #10b981; font-weight: bold;', '- Creates character sheet in library & optionally links to campaign');
+        console.log('%c.createCharacter(data, campaignIdOrName)', 'color: #10b981; font-weight: bold;', '- Creates character sheet in database & optionally links to campaign');
         console.log('%c.updateCharacter(characterId, field, value)', 'color: #10b981; font-weight: bold;', '- Updates "name" or "description" metadata');
         console.log('%c.updateStat(characterId, statName, newValue)', 'color: #10b981; font-weight: bold;', '- Updates stat (edge, heart, iron, shadow, wits)');
         console.log('%c.increaseHealth / decreaseHealth(characterId, amount)', 'color: #10b981; font-weight: bold;', '- Modifies Health meter');
@@ -1582,9 +1582,9 @@
 
       createCharacter(data, campaignIdOrName = null) {
         const newCharacter = this.characters.create(data);
-        this.library.persist();
+        this.database.persist();
 
-        console.log(`✨ Created Character [%c${newCharacter._id}%c] "${newCharacter.name}" in Global Library`, 'color: #10b981;', '');
+        console.log(`✨ Created Character [%c${newCharacter._id}%c] "${newCharacter.name}" in storage`, 'color: #10b981;', '');
 
         if (campaignIdOrName && this.campaignManager) {
           this.campaignManager.addCharacterToCampaign(campaignIdOrName, newCharacter._id);
@@ -1596,14 +1596,14 @@
       deleteCharacter(characterId) {
         const character = this.characters.softDelete(characterId);
         if (!character) return null;
-        this.library.persist();
+        this.database.persist();
         return character;
       }
 
       updateCharacter(characterId, field, value) {
-        const character = this.library.data.characters?.[characterId];
+        const character = this.database.data.characters?.[characterId];
         if (!character) {
-          console.error(`❌ Character "${characterId}" not found in Global Library.`);
+          console.error(`❌ Character "${characterId}" not found.`);
           return null;
         }
 
@@ -1623,15 +1623,15 @@
           character.description = String(value || '');
         }
 
-        this.library.persist();
+        this.database.persist();
         console.log(`📝 Updated "%c${field}%c" on Character [%c${characterId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       updateStat(characterId, statName, newValue) {
-        const character = this.library.data.characters?.[characterId];
+        const character = this.database.data.characters?.[characterId];
         if (!character) {
-          console.error(`❌ Character "${characterId}" not found in Global Library.`);
+          console.error(`❌ Character "${characterId}" not found.`);
           return null;
         }
 
@@ -1649,15 +1649,15 @@
         }
 
         character.stats[cleanStat] = numVal;
-        this.library.persist();
+        this.database.persist();
         console.log(`📊 Updated stat "%c${cleanStat}%c" to %c${numVal}%c on Character [%c${characterId}%c]`, 'color: #38bdf8;', '', 'color: #10b981; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       setMeter(characterId, meterName, value) {
-        const character = this.library.data.characters?.[characterId];
+        const character = this.database.data.characters?.[characterId];
         if (!character) {
-          console.error(`❌ Character "${characterId}" not found in Global Library.`);
+          console.error(`❌ Character "${characterId}" not found.`);
           return null;
         }
 
@@ -1673,70 +1673,70 @@
         const clamped = Math.max(min, Math.min(max, Number(value) || 0));
 
         meter.current = clamped;
-        this.library.persist();
+        this.database.persist();
         console.log(`🔋 Meter "%c${cleanMeter}%c" set to %c${clamped}%c (${clamped}/${max}) on Character [%c${characterId}%c]`, 'color: #38bdf8;', '', 'color: #10b981; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       increaseHealth(characterId, amount = 1) {
-        const char = this.library.data.characters?.[characterId];
+        const char = this.database.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'health', (char.meters.health.current || 0) + Number(amount));
       }
 
       decreaseHealth(characterId, amount = 1) {
-        const char = this.library.data.characters?.[characterId];
+        const char = this.database.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'health', (char.meters.health.current || 0) - Number(amount));
       }
 
       increaseSpirit(characterId, amount = 1) {
-        const char = this.library.data.characters?.[characterId];
+        const char = this.database.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'spirit', (char.meters.spirit.current || 0) + Number(amount));
       }
 
       decreaseSpirit(characterId, amount = 1) {
-        const char = this.library.data.characters?.[characterId];
+        const char = this.database.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'spirit', (char.meters.spirit.current || 0) - Number(amount));
       }
 
       increaseSupply(characterId, amount = 1) {
-        const char = this.library.data.characters?.[characterId];
+        const char = this.database.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'supply', (char.meters.supply.current || 0) + Number(amount));
       }
 
       decreaseSupply(characterId, amount = 1) {
-        const char = this.library.data.characters?.[characterId];
+        const char = this.database.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'supply', (char.meters.supply.current || 0) - Number(amount));
       }
 
       increaseMomentum(characterId, amount = 1) {
-        const char = this.library.data.characters?.[characterId];
+        const char = this.database.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'momentum', (char.meters.momentum.current || 0) + Number(amount));
       }
 
       decreaseMomentum(characterId, amount = 1) {
-        const char = this.library.data.characters?.[characterId];
+        const char = this.database.data.characters?.[characterId];
         if (!char) return null;
         return this.setMeter(characterId, 'momentum', (char.meters.momentum.current || 0) - Number(amount));
       }
 
       resetMomentum(characterId) {
-        const char = this.library.data.characters?.[characterId];
+        const char = this.database.data.characters?.[characterId];
         if (!char) return null;
         const resetVal = char.meters.momentum.reset ?? 2;
         return this.setMeter(characterId, 'momentum', resetVal);
       }
 
       applyDebility(characterId, debilityName) {
-        const character = this.library.data.characters?.[characterId];
+        const character = this.database.data.characters?.[characterId];
         if (!character) {
-          console.error(`❌ Character "${characterId}" not found in Global Library.`);
+          console.error(`❌ Character "${characterId}" not found.`);
           return null;
         }
 
@@ -1749,15 +1749,15 @@
         }
 
         character.debilities[cleanDebility] = true;
-        this.library.persist();
+        this.database.persist();
         console.log(`⚠️ Applied debility "%c${cleanDebility}%c" to Character [%c${characterId}%c]`, 'color: #ef4444; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       removeDebility(characterId, debilityName) {
-        const character = this.library.data.characters?.[characterId];
+        const character = this.database.data.characters?.[characterId];
         if (!character) {
-          console.error(`❌ Character "${characterId}" not found in Global Library.`);
+          console.error(`❌ Character "${characterId}" not found.`);
           return null;
         }
 
@@ -1770,29 +1770,29 @@
         }
 
         character.debilities[cleanDebility] = false;
-        this.library.persist();
+        this.database.persist();
         console.log(`✨ Cleared debility "%c${cleanDebility}%c" from Character [%c${characterId}%c]`, 'color: #10b981; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       addExperience(characterId, amount = 1) {
-        const character = this.library.data.characters?.[characterId];
+        const character = this.database.data.characters?.[characterId];
         if (!character) {
-          console.error(`❌ Character "${characterId}" not found in Global Library.`);
+          console.error(`❌ Character "${characterId}" not found.`);
           return null;
         }
 
         const qty = Math.max(0, Number(amount) || 0);
         character.experience.earned = (character.experience.earned || 0) + qty;
-        this.library.persist();
+        this.database.persist();
         console.log(`⭐ Added %c${qty}%c XP earned (Total Earned: ${character.experience.earned}) to Character [%c${characterId}%c]`, 'color: #f59e0b; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
 
       spendExperience(characterId, amount = 1) {
-        const character = this.library.data.characters?.[characterId];
+        const character = this.database.data.characters?.[characterId];
         if (!character) {
-          console.error(`❌ Character "${characterId}" not found in Global Library.`);
+          console.error(`❌ Character "${characterId}" not found.`);
           return null;
         }
 
@@ -1806,19 +1806,19 @@
         }
 
         character.experience.spent = currentSpent + qty;
-        this.library.persist();
+        this.database.persist();
         console.log(`🌟 Spent %c${qty}%c XP (Total Spent: ${character.experience.spent}/${earned}) on Character [%c${characterId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
         return this.getCharacter(characterId);
       }
     }
 
     class CampaignManager {
-      constructor(storageAdapter, rulesetManager, worldManager, characterManager, library) {
+      constructor(storageAdapter, rulesetManager, worldManager, characterManager, database) {
         this.storage = storageAdapter;
         this.rulesManager = rulesetManager;
         this.worldManager = worldManager;
         this.characterManager = characterManager;
-        this.library = library;
+        this.database = database;
         this.campaigns = {};
 
         const cached = this.storage.load();
@@ -2028,7 +2028,7 @@
         if (!ruleset) return {};
         const activeMoves = {};
         for (const id of ruleset.moves || []) {
-          if (this.library.data.moves[id]) activeMoves[id] = this.library.data.moves[id];
+          if (this.database.data.moves[id]) activeMoves[id] = this.database.data.moves[id];
         }
         return activeMoves;
       }
@@ -2044,7 +2044,7 @@
           console.error(`❌ Move "${moveId}" is not active in campaign ruleset "${campaign.rulesetId}".`);
           return null;
         }
-        return this.library.data.moves[moveId] || null;
+        return this.database.data.moves[moveId] || null;
       }
 
       getCampaignAssets(campaignIdOrName) {
@@ -2057,7 +2057,7 @@
         if (!ruleset) return {};
         const activeAssets = {};
         for (const id of ruleset.assets || []) {
-          if (this.library.data.assets[id]) activeAssets[id] = this.library.data.assets[id];
+          if (this.database.data.assets[id]) activeAssets[id] = this.database.data.assets[id];
         }
         return activeAssets;
       }
@@ -2073,7 +2073,7 @@
           console.error(`❌ Asset "${assetId}" is not active in campaign ruleset "${campaign.rulesetId}".`);
           return null;
         }
-        return this.library.data.assets[assetId] || null;
+        return this.database.data.assets[assetId] || null;
       }
 
       getCampaignOracles(campaignIdOrName) {
@@ -2086,7 +2086,7 @@
         if (!ruleset) return {};
         const activeOracles = {};
         for (const id of ruleset.oracles || []) {
-          if (this.library.data.oracles[id]) activeOracles[id] = this.library.data.oracles[id];
+          if (this.database.data.oracles[id]) activeOracles[id] = this.database.data.oracles[id];
         }
         return activeOracles;
       }
@@ -2102,7 +2102,7 @@
           console.error(`❌ Oracle "${oracleId}" is not active in campaign ruleset "${campaign.rulesetId}".`);
           return null;
         }
-        return this.library.data.oracles[oracleId] || null;
+        return this.database.data.oracles[oracleId] || null;
       }
 
       getCampaignTruths(campaignIdOrName) {
@@ -2115,7 +2115,7 @@
         if (!world) return {};
         const activeTruths = {};
         for (const id of world.truths || []) {
-          if (this.library.data.truths[id]) activeTruths[id] = this.library.data.truths[id];
+          if (this.database.data.truths[id]) activeTruths[id] = this.database.data.truths[id];
         }
         return activeTruths;
       }
@@ -2131,7 +2131,7 @@
           console.error(`❌ Truth "${truthId}" is not active in campaign world setting "${campaign.worldId}".`);
           return null;
         }
-        return this.library.data.truths[truthId] || null;
+        return this.database.data.truths[truthId] || null;
       }
 
       getCampaignRegions(campaignIdOrName) {
@@ -2144,7 +2144,7 @@
         if (!world) return {};
         const activeRegions = {};
         for (const id of world.regions || []) {
-          if (this.library.data.regions[id]) activeRegions[id] = this.library.data.regions[id];
+          if (this.database.data.regions[id]) activeRegions[id] = this.database.data.regions[id];
         }
         return activeRegions;
       }
@@ -2160,7 +2160,7 @@
           console.error(`❌ Region "${regionId}" is not active in campaign world setting "${campaign.worldId}".`);
           return null;
         }
-        return this.library.data.regions[regionId] || null;
+        return this.database.data.regions[regionId] || null;
       }
 
       getCampaignPlaces(campaignIdOrName) {
@@ -2173,7 +2173,7 @@
         if (!world) return {};
         const activePlaces = {};
         for (const id of world.places || []) {
-          if (this.library.data.places?.[id]) activePlaces[id] = this.library.data.places[id];
+          if (this.database.data.places?.[id]) activePlaces[id] = this.database.data.places[id];
         }
         return activePlaces;
       }
@@ -2189,7 +2189,7 @@
           console.error(`❌ Place "${placeId}" is not active in campaign world setting "${campaign.worldId}".`);
           return null;
         }
-        return this.library.data.places?.[placeId] || null;
+        return this.database.data.places?.[placeId] || null;
       }
 
       getCampaignBeings(campaignIdOrName) {
@@ -2202,7 +2202,7 @@
         if (!world) return {};
         const activeBeings = {};
         for (const id of world.beings || []) {
-          if (this.library.data.beings?.[id]) activeBeings[id] = this.library.data.beings[id];
+          if (this.database.data.beings?.[id]) activeBeings[id] = this.database.data.beings[id];
         }
         return activeBeings;
       }
@@ -2218,7 +2218,7 @@
           console.error(`❌ Being "${beingId}" is not active in campaign world setting "${campaign.worldId}".`);
           return null;
         }
-        return this.library.data.beings?.[beingId] || null;
+        return this.database.data.beings?.[beingId] || null;
       }
 
       selectTruth(campaignIdOrName, truthId, optionIdOrText = null) {
@@ -2286,13 +2286,13 @@
     }
 
     class VowManager {
-      constructor(storageAdapter, library, campaignManager = null, characterManager = null) {
+      constructor(storageAdapter, database, campaignManager = null, characterManager = null) {
         this.storage = storageAdapter;
-        this.library = library;
+        this.database = database;
         this.campaignManager = campaignManager;
         this.characterManager = characterManager;
 
-        this.vows = new LibraryCollection(() => this.library.data, 'vows', {
+        this.vows = new Table(() => this.database.data, 'vows', {
           label: 'Vow', defaultName: 'New Vow',
           buildDefaults: (data) => {
             const validRanks = ['troublesome', 'dangerous', 'formidable', 'extreme', 'epic'];
@@ -2394,16 +2394,16 @@
         }
 
         const newVow = this.vows.create({ ...vowData, campaignId: campaignId || null, characterIds: initialPlayers });
-        this.library.persist();
+        this.database.persist();
 
         console.log(`✨ Swore Vow [%c${newVow._id}%c] "${newVow.name}" (Rank: ${newVow.rank}, Players: ${newVow.characterIds.length})`, 'color: #8b5cf6; font-weight: bold;', '');
         return this.getVow(newVow._id);
       }
 
       updateVow(vowId, field, value) {
-        const vow = this.library.data.vows?.[vowId];
+        const vow = this.database.data.vows?.[vowId];
         if (!vow) {
-          console.error(`❌ Vow "${vowId}" not found in Global Library.`);
+          console.error(`❌ Vow "${vowId}" not found.`);
           return null;
         }
 
@@ -2425,15 +2425,15 @@
           vow[field] = String(value || '');
         }
 
-        this.library.persist();
+        this.database.persist();
         console.log(`📝 Updated "%c${field}%c" to "${value}" on Vow [%c${vowId}%c]`, 'color: #38bdf8;', '', 'color: #8b5cf6;', '');
         return this.getVow(vowId);
       }
 
       markProgress(vowId, steps = 1) {
-        const vow = this.library.data.vows?.[vowId];
+        const vow = this.database.data.vows?.[vowId];
         if (!vow) {
-          console.error(`❌ Vow "${vowId}" not found in Global Library.`);
+          console.error(`❌ Vow "${vowId}" not found.`);
           return null;
         }
 
@@ -2450,7 +2450,7 @@
         const newTicks = Math.min(40, (vow.ticks || 0) + addedTicks);
 
         vow.ticks = newTicks;
-        this.library.persist();
+        this.database.persist();
 
         const boxes = Math.floor(newTicks / 4);
         console.log(`⚔️ Marked progress on Vow [%c${vowId}%c]: +${addedTicks} ticks -> ${newTicks}/40 ticks (${boxes}/10 boxes)`, 'color: #10b981; font-weight: bold;', '');
@@ -2458,54 +2458,54 @@
       }
 
       setTicks(vowId, amount) {
-        const vow = this.library.data.vows?.[vowId];
+        const vow = this.database.data.vows?.[vowId];
         if (!vow) {
-          console.error(`❌ Vow "${vowId}" not found in Global Library.`);
+          console.error(`❌ Vow "${vowId}" not found.`);
           return null;
         }
 
         const clamped = Math.max(0, Math.min(40, Number(amount) || 0));
         vow.ticks = clamped;
-        this.library.persist();
+        this.database.persist();
 
         console.log(`🔋 Set Vow [%c${vowId}%c] progress to ${clamped}/40 ticks (${Math.floor(clamped / 4)}/10 boxes)`, 'color: #38bdf8;', '');
         return this.getVow(vowId);
       }
 
       fulfillVow(vowId) {
-        const vow = this.library.data.vows?.[vowId];
+        const vow = this.database.data.vows?.[vowId];
         if (!vow) {
-          console.error(`❌ Vow "${vowId}" not found in Global Library.`);
+          console.error(`❌ Vow "${vowId}" not found.`);
           return null;
         }
 
         vow.status = 'fulfilled';
         vow.fulfilledAt = new Date().toISOString();
-        this.library.persist();
+        this.database.persist();
 
         console.log(`🏆 Vow [%c${vowId}%c] FULFILLED! Sworn oath satisfied.`, 'color: #f59e0b; font-weight: bold;', '');
         return this.getVow(vowId);
       }
 
       forsakeVow(vowId) {
-        const vow = this.library.data.vows?.[vowId];
+        const vow = this.database.data.vows?.[vowId];
         if (!vow) {
-          console.error(`❌ Vow "${vowId}" not found in Global Library.`);
+          console.error(`❌ Vow "${vowId}" not found.`);
           return null;
         }
 
         vow.status = 'forsaken';
         vow.forsakenAt = new Date().toISOString();
-        this.library.persist();
+        this.database.persist();
 
         console.log(`💀 Vow [%c${vowId}%c] FORSAKEN! Pay the Price.`, 'color: #ef4444; font-weight: bold;', '');
         return this.getVow(vowId);
       }
 
       addPlayer(vowId, characterIdOrName) {
-        const vow = this.library.data.vows?.[vowId];
+        const vow = this.database.data.vows?.[vowId];
         if (!vow) {
-          console.error(`❌ Vow "${vowId}" not found in Global Library.`);
+          console.error(`❌ Vow "${vowId}" not found.`);
           return null;
         }
 
@@ -2522,7 +2522,7 @@
         }
 
         vow.characterIds.push(charId);
-        this.library.persist();
+        this.database.persist();
 
         console.log(`👤 Linked Player [%c${charId}%c] to Vow "%c${vow.name}%c"`, 'color: #10b981;', '', 'color: #8b5cf6;', '');
         return this.getVow(vowId);
@@ -2533,9 +2533,9 @@
       }
 
       removePlayer(vowId, characterIdOrName) {
-        const vow = this.library.data.vows?.[vowId];
+        const vow = this.database.data.vows?.[vowId];
         if (!vow) {
-          console.error(`❌ Vow "${vowId}" not found in Global Library.`);
+          console.error(`❌ Vow "${vowId}" not found.`);
           return null;
         }
 
@@ -2551,16 +2551,16 @@
         }
 
         vow.characterIds = vow.characterIds.filter(id => id !== charId);
-        this.library.persist();
+        this.database.persist();
 
         console.log(`👤 Unlinked Player [%c${charId}%c] from Vow "%c${vow.name}%c"`, 'color: #ef4444;', '', 'color: #8b5cf6;', '');
         return this.getVow(vowId);
       }
 
       deleteVow(vowId) {
-        const vow = this.library.data.vows?.[vowId];
+        const vow = this.database.data.vows?.[vowId];
         if (!vow) {
-          console.error(`❌ Vow "${vowId}" not found in Global Library.`);
+          console.error(`❌ Vow "${vowId}" not found.`);
           return null;
         }
 
@@ -2568,7 +2568,7 @@
         vow.deletedAt = new Date().toISOString();
         vow.deletedBy = "admin";
 
-        this.library.persist();
+        this.database.persist();
         console.log(`🗑️ Soft deleted Vow [%c${vowId}%c]`, 'color: #ef4444;', '');
         return vow;
       }
@@ -2647,13 +2647,13 @@
     class IronswornApp {
       constructor() {
         this.storage = new StorageAdapter();
-        this.library = new Library(this.storage);
-        this.rules = new RulesetManager(this.storage, this.library);
-        this.world = new WorldManager(this.storage, this.library);
-        this.characters = new CharacterManager(this.storage, this.library);
-        this.campaigns = new CampaignManager(this.storage, this.rules, this.world, this.characters, this.library);
+        this.database = new Database(this.storage);
+        this.rules = new RulesetManager(this.storage, this.database);
+        this.world = new WorldManager(this.storage, this.database);
+        this.characters = new CharacterManager(this.storage, this.database);
+        this.campaigns = new CampaignManager(this.storage, this.rules, this.world, this.characters, this.database);
         this.characters.setCampaignManager(this.campaigns);
-        this.vows = new VowManager(this.storage, this.library, this.campaigns, this.characters);
+        this.vows = new VowManager(this.storage, this.database, this.campaigns, this.characters);
         this.fs = new FileSystemAdapter();
         this.activeFileHandle = null;
       }
@@ -2701,7 +2701,7 @@
 
         const modules = [
           { name: 'app (IronswornApp)', ref: this },
-          { name: 'app.library (Library)', ref: this.library },
+          { name: 'app.database (Database)', ref: this.database },
           { name: 'app.rules (RulesetManager)', ref: this.rules },
           { name: 'app.world (WorldManager)', ref: this.world },
           { name: 'app.characters (CharacterManager)', ref: this.characters },
@@ -2740,7 +2740,7 @@
 
       async save() {
         const fullData = this.storage.load();
-        if (!fullData || !fullData.library) {
+        if (!fullData || !fullData.database) {
           console.error(`❌ No database data found in storage to save.`);
           return null;
         }
@@ -2748,7 +2748,7 @@
         const dbDump = {
           version: '11.0.0',
           exportedAt: new Date().toISOString(),
-          library: fullData.library,
+          database: fullData.database,
           rulesets: fullData.rulesets,
           worldSettings: fullData.worldSettings,
           campaigns: fullData.campaigns
@@ -2764,12 +2764,12 @@
 
         const { payload, fileHandle } = result;
 
-        if (payload.library) this.library.replace(payload.library);
+        if (payload.database) this.database.replace(payload.database);
         if (payload.rulesets) this.rules.rulesets = payload.rulesets;
         if (payload.worldSettings) this.world.worldSettings = payload.worldSettings;
         if (payload.campaigns) this.campaigns.campaigns = payload.campaigns;
 
-        this.library.persist();
+        this.database.persist();
         this.rules.persist();
         this.world.persist();
         this.campaigns.persist();
