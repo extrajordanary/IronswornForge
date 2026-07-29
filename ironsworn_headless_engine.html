@@ -196,146 +196,13 @@
           database: this.data
         });
       }
-    }
 
-    class RulesetManager {
-      constructor(storageAdapter, database) {
-        this.storage = storageAdapter;
-        this.database = database;
-        // Ruleset manifests holding entity ID arrays
-        this.rulesets = {};
-
-        this.moves = new Table(() => this.database.data, 'moves', {
-          label: 'Move', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Move',
-          validFields: ['name', 'category', 'stat', 'trigger', 'strongHit', 'weakHit', 'miss'],
-          buildDefaults: (data) => ({
-            category: data.category || 'Custom Moves',
-            stat: data.stat || 'choice',
-            trigger: data.trigger || 'When you perform this custom action...',
-            outcomes: {
-              strongHit: data.outcomes?.strongHit || data.strongHit || 'On a strong hit, achieve your goal.',
-              weakHit: data.outcomes?.weakHit || data.weakHit || 'On a weak hit, achieve your goal at a cost.',
-              miss: data.outcomes?.miss || data.miss || 'On a miss, pay the price.'
-            }
-          }),
-          applyField: (entity, field, value) => {
-            if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
-            if (!entity.outcomes) entity.outcomes = { strongHit: '', weakHit: '', miss: '' };
-            switch (field) {
-              case 'name': entity.name = value; break;
-              case 'category': entity.category = value; break;
-              case 'stat': entity.stat = value; break;
-              case 'trigger': entity.trigger = value; break;
-              case 'strongHit': entity.outcomes.strongHit = value; break;
-              case 'weakHit': entity.outcomes.weakHit = value; break;
-              case 'miss': entity.outcomes.miss = value; break;
-            }
-            return null;
-          }
-        });
-
-        this.assets = new Table(() => this.database.data, 'assets', {
-          label: 'Asset', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Asset',
-          validFields: ['name', 'category', 'ability1', 'ability2', 'ability3'],
-          buildDefaults: (data) => ({
-            category: data.category || 'Custom Assets',
-            abilities: data.abilities || [
-              { text: data.ability1 || 'First ability text...', enabled: true },
-              { text: data.ability2 || 'Second ability text...', enabled: false },
-              { text: data.ability3 || 'Third ability text...', enabled: false }
-            ]
-          }),
-          applyField: (entity, field, value) => {
-            if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
-            if (!Array.isArray(entity.abilities)) entity.abilities = [];
-            switch (field) {
-              case 'name': entity.name = value; break;
-              case 'category': entity.category = value; break;
-              case 'ability1':
-                if (!entity.abilities[0]) entity.abilities[0] = { text: '', enabled: true };
-                entity.abilities[0].text = value;
-                break;
-              case 'ability2':
-                if (!entity.abilities[1]) entity.abilities[1] = { text: '', enabled: false };
-                entity.abilities[1].text = value;
-                break;
-              case 'ability3':
-                if (!entity.abilities[2]) entity.abilities[2] = { text: '', enabled: false };
-                entity.abilities[2].text = value;
-                break;
-            }
-            return null;
-          }
-        });
-
-        this.oracles = new Table(() => this.database.data, 'oracles', {
-          label: 'Oracle', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Oracle',
-          validFields: ['name', 'category', 'rows'],
-          buildDefaults: (data) => ({
-            category: data.category || 'Custom Oracles',
-            rows: data.rows || [
-              { min: 1, max: 50, result: 'Outcome Option A' },
-              { min: 51, max: 100, result: 'Outcome Option B' }
-            ]
-          }),
-          applyField: (entity, field, value) => {
-            switch (field) {
-              case 'name':
-                if (typeof value !== 'string' || !value.trim()) return `❌ Value for "name" must be a non-empty string.`;
-                entity.name = value;
-                return null;
-              case 'category':
-                if (typeof value !== 'string' || !value.trim()) return `❌ Value for "category" must be a non-empty string.`;
-                entity.category = value;
-                return null;
-              case 'rows':
-                if (!Array.isArray(value)) return `❌ Value for "rows" must be an array of table rows.`;
-                entity.rows = value;
-                return null;
-            }
-          }
-        });
-
-        this.collectionsByType = {
-          moves: this.moves,
-          assets: this.assets,
-          oracles: this.oracles
-        };
-      }
-
-      help() {
-        console.group('%c RulesetManager API Commands', 'color: #3b82f6; font-weight: bold; font-size: 13px;');
-        console.log('%c.loadCoreDataset()', 'color: #10b981; font-weight: bold;', '- Loads core dataset from LocalStorage or fetches via CDN');
-        console.log('%c.refreshCoreDatabase()', 'color: #10b981; font-weight: bold;', '- Force re-fetches latest @datasworn core package from CDN');
-        console.log('%c.getRuleset(idOrName)', 'color: #10b981; font-weight: bold;', '- Returns ruleset manifest object with contextual CRUD methods');
-        console.log('%c.getAllRulesets()', 'color: #10b981; font-weight: bold;', '- Returns summary array of all ruleset manifests');
-        console.log('%c.createRuleset(newName, sourceIdOrName)', 'color: #10b981; font-weight: bold;', '- Creates a new custom ruleset manifest by cloning a base default');
-        console.log('%c.cloneRuleset(sourceIdOrName, newName)', 'color: #10b981; font-weight: bold;', '- Clones a ruleset manifest');
-        console.log('%c.updateRuleset(rulesetIdOrName, field, value)', 'color: #10b981; font-weight: bold;', '- Updates metadata on custom ruleset');
-        console.log('%c.deleteRuleset(rulesetIdOrName)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom ruleset manifest');
-        console.log('%c.createMove(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom move in database & attaches to ruleset');
-        console.log('%c.deleteMove(moveId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom move');
-        console.log('%c.createAsset(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom asset in database & attaches to ruleset');
-        console.log('%c.deleteAsset(assetId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom asset');
-        console.log('%c.createOracle(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom oracle in database & attaches to ruleset');
-        console.log('%c.deleteOracle(oracleId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom oracle');
-        console.log('%c.addToRuleset(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Adds an existing database entity ID to a custom ruleset manifest');
-        console.log('%c.removeFromRuleset(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Removes an entity ID from a custom ruleset manifest');
-        console.log('%c.clone(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into storage and appends new custom ID to ruleset manifest');
-        console.log('%c.cloneAndReplace(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into storage and REPLACES original ID in ruleset manifest');
-        console.log('%c.updateMove(moveId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom move ("name", "category", "stat", "trigger", "strongHit", "weakHit", "miss")');
-        console.log('%c.updateAsset(assetId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom asset ("name", "category", "ability1", "ability2", "ability3")');
-        console.log('%c.updateOracle(oracleId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom oracle ("name", "category", "rows")');
-        console.groupEnd();
-      }
-
-      async loadCoreDataset() {
+      async init() {
         const cached = this.storage.load();
-        if (cached && cached.database && cached.rulesets && cached.rulesets['ironsworn-core']) {
+        if (cached && cached.database) {
           console.log('%c📦 Core dataset & storage loaded from LocalStorage.', 'color: #38bdf8;');
-          this.database.replace(cached.database);
-          this.rulesets = cached.rulesets;
-          return { ruleset: this.rulesets['ironsworn-core'], database: this.database.data };
+          this.replace(cached.database);
+          return { database: this.data };
         }
 
         console.log('%c🌐 LocalStorage data missing. Fetching @datasworn/ironsworn-classic package via CDN...', 'color: #f59e0b;');
@@ -354,41 +221,9 @@
 
         if (!coreResult) return null;
 
-        this.database.replace(coreResult.database);
-        this.rulesets = cached?.rulesets || {};
-        this.rulesets[coreResult.ruleset.id] = coreResult.ruleset;
+        this.replace(coreResult.database);
         this.persist();
-        this.database.persist();
         return coreResult;
-      }
-
-      async refreshCoreDatabase() {
-        console.log('%c🌐 Re-fetching official @datasworn/ironsworn-classic dataset from CDN...', 'color: #f59e0b;');
-        try {
-          const res = await fetch('https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json');
-          if (!res.ok) throw new Error(`HTTP status ${res.status}`);
-          const rawDatasworn = await res.json();
-          const coreResult = this.transformDataswornToDatabase(rawDatasworn);
-
-          if (!coreResult) return null;
-
-          Object.assign(this.database.data.moves, coreResult.database.moves);
-          Object.assign(this.database.data.assets, coreResult.database.assets);
-          Object.assign(this.database.data.oracles, coreResult.database.oracles);
-          Object.assign(this.database.data.truths, coreResult.database.truths);
-          Object.assign(this.database.data.regions, coreResult.database.regions);
-
-          this.database.normalizeSchema();
-          this.rulesets[coreResult.ruleset.id] = coreResult.ruleset;
-
-          this.persist();
-          this.database.persist();
-          console.log('%c✅ Successfully refreshed official Core dataset from Datasworn CDN!', 'color: #10b981;');
-          return { ruleset: coreResult.ruleset, worldSetting: coreResult.worldSetting, database: this.database.data };
-        } catch (err) {
-          console.error('❌ Failed to refresh Core dataset from Datasworn CDN:', err);
-          return null;
-        }
       }
 
       transformDataswornToDatabase(raw) {
@@ -582,9 +417,177 @@
 
         return { database, ruleset: coreRuleset, worldSetting: coreWorldSetting };
       }
+    }
 
-      async init() {
-        return await this.loadCoreDataset();
+    class RulesetManager {
+      constructor(storageAdapter, database) {
+        this.storage = storageAdapter;
+        this.database = database;
+        // Ruleset manifests holding entity ID arrays
+        this.rulesets = {};
+
+        this.moves = new Table(() => this.database.data, 'moves', {
+          label: 'Move', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Move',
+          validFields: ['name', 'category', 'stat', 'trigger', 'strongHit', 'weakHit', 'miss'],
+          buildDefaults: (data) => ({
+            category: data.category || 'Custom Moves',
+            stat: data.stat || 'choice',
+            trigger: data.trigger || 'When you perform this custom action...',
+            outcomes: {
+              strongHit: data.outcomes?.strongHit || data.strongHit || 'On a strong hit, achieve your goal.',
+              weakHit: data.outcomes?.weakHit || data.weakHit || 'On a weak hit, achieve your goal at a cost.',
+              miss: data.outcomes?.miss || data.miss || 'On a miss, pay the price.'
+            }
+          }),
+          applyField: (entity, field, value) => {
+            if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+            if (!entity.outcomes) entity.outcomes = { strongHit: '', weakHit: '', miss: '' };
+            switch (field) {
+              case 'name': entity.name = value; break;
+              case 'category': entity.category = value; break;
+              case 'stat': entity.stat = value; break;
+              case 'trigger': entity.trigger = value; break;
+              case 'strongHit': entity.outcomes.strongHit = value; break;
+              case 'weakHit': entity.outcomes.weakHit = value; break;
+              case 'miss': entity.outcomes.miss = value; break;
+            }
+            return null;
+          }
+        });
+
+        this.assets = new Table(() => this.database.data, 'assets', {
+          label: 'Asset', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Asset',
+          validFields: ['name', 'category', 'ability1', 'ability2', 'ability3'],
+          buildDefaults: (data) => ({
+            category: data.category || 'Custom Assets',
+            abilities: data.abilities || [
+              { text: data.ability1 || 'First ability text...', enabled: true },
+              { text: data.ability2 || 'Second ability text...', enabled: false },
+              { text: data.ability3 || 'Third ability text...', enabled: false }
+            ]
+          }),
+          applyField: (entity, field, value) => {
+            if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+            if (!Array.isArray(entity.abilities)) entity.abilities = [];
+            switch (field) {
+              case 'name': entity.name = value; break;
+              case 'category': entity.category = value; break;
+              case 'ability1':
+                if (!entity.abilities[0]) entity.abilities[0] = { text: '', enabled: true };
+                entity.abilities[0].text = value;
+                break;
+              case 'ability2':
+                if (!entity.abilities[1]) entity.abilities[1] = { text: '', enabled: false };
+                entity.abilities[1].text = value;
+                break;
+              case 'ability3':
+                if (!entity.abilities[2]) entity.abilities[2] = { text: '', enabled: false };
+                entity.abilities[2].text = value;
+                break;
+            }
+            return null;
+          }
+        });
+
+        this.oracles = new Table(() => this.database.data, 'oracles', {
+          label: 'Oracle', ownerNamespace: 'rules', parentParamName: 'rulesetName', defaultName: 'Custom Oracle',
+          validFields: ['name', 'category', 'rows'],
+          buildDefaults: (data) => ({
+            category: data.category || 'Custom Oracles',
+            rows: data.rows || [
+              { min: 1, max: 50, result: 'Outcome Option A' },
+              { min: 51, max: 100, result: 'Outcome Option B' }
+            ]
+          }),
+          applyField: (entity, field, value) => {
+            switch (field) {
+              case 'name':
+                if (typeof value !== 'string' || !value.trim()) return `❌ Value for "name" must be a non-empty string.`;
+                entity.name = value;
+                return null;
+              case 'category':
+                if (typeof value !== 'string' || !value.trim()) return `❌ Value for "category" must be a non-empty string.`;
+                entity.category = value;
+                return null;
+              case 'rows':
+                if (!Array.isArray(value)) return `❌ Value for "rows" must be an array of table rows.`;
+                entity.rows = value;
+                return null;
+            }
+          }
+        });
+
+        this.collectionsByType = {
+          moves: this.moves,
+          assets: this.assets,
+          oracles: this.oracles
+        };
+      }
+
+      help() {
+        console.group('%c RulesetManager API Commands', 'color: #3b82f6; font-weight: bold; font-size: 13px;');
+        console.log('%capp.database.init()', 'color: #10b981; font-weight: bold;', '- Loads core dataset from LocalStorage or fetches via CDN (called automatically on init)');
+        console.log('%c.refreshCoreDatabase()', 'color: #10b981; font-weight: bold;', '- Force re-fetches latest @datasworn core package from CDN');
+        console.log('%c.getRuleset(idOrName)', 'color: #10b981; font-weight: bold;', '- Returns ruleset manifest object with contextual CRUD methods');
+        console.log('%c.getAllRulesets()', 'color: #10b981; font-weight: bold;', '- Returns summary array of all ruleset manifests');
+        console.log('%c.createRuleset(newName, sourceIdOrName)', 'color: #10b981; font-weight: bold;', '- Creates a new custom ruleset manifest by cloning a base default');
+        console.log('%c.cloneRuleset(sourceIdOrName, newName)', 'color: #10b981; font-weight: bold;', '- Clones a ruleset manifest');
+        console.log('%c.updateRuleset(rulesetIdOrName, field, value)', 'color: #10b981; font-weight: bold;', '- Updates metadata on custom ruleset');
+        console.log('%c.deleteRuleset(rulesetIdOrName)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom ruleset manifest');
+        console.log('%c.createMove(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom move in database & attaches to ruleset');
+        console.log('%c.deleteMove(moveId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom move');
+        console.log('%c.createAsset(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom asset in database & attaches to ruleset');
+        console.log('%c.deleteAsset(assetId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom asset');
+        console.log('%c.createOracle(rulesetIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom oracle in database & attaches to ruleset');
+        console.log('%c.deleteOracle(oracleId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom oracle');
+        console.log('%c.addToRuleset(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Adds an existing database entity ID to a custom ruleset manifest');
+        console.log('%c.removeFromRuleset(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Removes an entity ID from a custom ruleset manifest');
+        console.log('%c.clone(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into storage and appends new custom ID to ruleset manifest');
+        console.log('%c.cloneAndReplace(rulesetIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into storage and REPLACES original ID in ruleset manifest');
+        console.log('%c.updateMove(moveId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom move ("name", "category", "stat", "trigger", "strongHit", "weakHit", "miss")');
+        console.log('%c.updateAsset(assetId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom asset ("name", "category", "ability1", "ability2", "ability3")');
+        console.log('%c.updateOracle(oracleId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom oracle ("name", "category", "rows")');
+        console.groupEnd();
+      }
+
+      async refreshCoreDatabase() {
+        console.log('%c🌐 Re-fetching official @datasworn/ironsworn-classic dataset from CDN...', 'color: #f59e0b;');
+        try {
+          const res = await fetch('https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json');
+          if (!res.ok) throw new Error(`HTTP status ${res.status}`);
+          const rawDatasworn = await res.json();
+          const coreResult = this.database.transformDataswornToDatabase(rawDatasworn);
+
+          if (!coreResult) return null;
+
+          Object.assign(this.database.data.moves, coreResult.database.moves);
+          Object.assign(this.database.data.assets, coreResult.database.assets);
+          Object.assign(this.database.data.oracles, coreResult.database.oracles);
+          Object.assign(this.database.data.truths, coreResult.database.truths);
+          Object.assign(this.database.data.regions, coreResult.database.regions);
+
+          this.database.normalizeSchema();
+          this.rulesets[coreResult.ruleset.id] = coreResult.ruleset;
+
+          this.persist();
+          this.database.persist();
+          console.log('%c✅ Successfully refreshed official Core dataset from Datasworn CDN!', 'color: #10b981;');
+          return { ruleset: coreResult.ruleset, worldSetting: coreResult.worldSetting, database: this.database.data };
+        } catch (err) {
+          console.error('❌ Failed to refresh Core dataset from Datasworn CDN:', err);
+          return null;
+        }
+      }
+
+      init(defaultCoreRuleset) {
+        const cached = this.storage.load();
+        if (cached?.rulesets) {
+          this.rulesets = cached.rulesets;
+        }
+        if (!this.rulesets['ironsworn-core'] && defaultCoreRuleset) {
+          this.rulesets['ironsworn-core'] = defaultCoreRuleset;
+          this.persist();
+        }
       }
 
       persist() {
@@ -2659,9 +2662,12 @@
       }
 
       async init() {
-        const res = await this.rules.init();
-        if (res && res.worldSetting) {
-          this.world.init(res.worldSetting);
+        const result = await this.database.init();
+        if (result) {
+          this.rules.init(result.ruleset);
+          if (result.worldSetting) {
+            this.world.init(result.worldSetting);
+          }
         }
         console.log('%c🚀 Ironsworn Data Engine Initialized Successfully!', 'color: #10b981; font-weight: bold; font-size: 14px;');
         this.help();
