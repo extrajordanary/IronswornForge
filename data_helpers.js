@@ -1,7 +1,7 @@
 // Data helpers: generic storage/CRUD/file-I-O layer with no knowledge of
 // rulesets, world settings, characters, campaigns, or vows.
 
-class StorageAdapter {
+class LocalStorageAdapter {
   constructor(storageKey = 'ironsworn_engine_data_v2') {
     this.key = storageKey;
   }
@@ -11,7 +11,7 @@ class StorageAdapter {
       const raw = localStorage.getItem(this.key);
       return raw ? JSON.parse(raw) : null;
     } catch (e) {
-      console.error("StorageAdapter load error:", e);
+      console.error("LocalStorageAdapter load error:", e);
       return null;
     }
   }
@@ -21,7 +21,7 @@ class StorageAdapter {
       localStorage.setItem(this.key, JSON.stringify(data));
       return true;
     } catch (e) {
-      console.error("StorageAdapter save error:", e);
+      console.error("LocalStorageAdapter save error:", e);
       return false;
     }
   }
@@ -31,7 +31,7 @@ class StorageAdapter {
       localStorage.removeItem(this.key);
       return true;
     } catch (e) {
-      console.error("StorageAdapter clear error:", e);
+      console.error("LocalStorageAdapter clear error:", e);
       return false;
     }
   }
@@ -148,6 +148,10 @@ class Table {
 class Database {
   constructor(storageAdapter) {
     this.storage = storageAdapter;
+    // Every collection any Table (see DataManager.tables) can write to must
+    // have an entry here - this is the single source of truth for "what
+    // collections exist." Add a new entry whenever a new entity type gets
+    // its own Table, so this list and DataManager.tables never drift apart.
     this.data = {
       moves: {},
       assets: {},
@@ -157,13 +161,16 @@ class Database {
       places: {},
       creatures: {},
       characters: {},
-      vows: {}
+      vows: {},
+      narrations: {},
+      events: {},
+      stories: {}
     };
   }
 
   normalizeSchema() {
     if (!this.data) this.data = {};
-    const collections = ['moves', 'assets', 'oracles', 'truths', 'regions', 'places', 'creatures', 'characters', 'vows'];
+    const collections = ['moves', 'assets', 'oracles', 'truths', 'regions', 'places', 'creatures', 'characters', 'vows', 'narrations', 'events', 'stories'];
     for (const col of collections) {
       if (!this.data[col]) this.data[col] = {};
     }
@@ -476,39 +483,130 @@ class FileSystemAdapter {
 
 // The only interface other controllers (CharacterManager, VowManager,
 // StoryTeller, IronswornApp) should use to load or save data - to
-// LocalStorage or to a file - or access the database. StorageAdapter,
+// LocalStorage or to a file - or access the database. LocalStorageAdapter,
 // Database, and FileSystemAdapter are still separate classes internally,
 // but nothing outside this class should reach into dataManager.storage,
 // dataManager.database, or dataManager.fs directly - go through the
 // methods below instead.
 class DataManager {
   constructor(storageKey) {
-    this.storage = new StorageAdapter(storageKey);
+    this.storage = new LocalStorageAdapter(storageKey);
     this.database = new Database(this.storage);
     this.fs = new FileSystemAdapter();
     this.activeFileHandle = null;
 
-    // Every Table instance (characters, vows, narrations, events, ...) lives
-    // here, keyed by entity type. Other managers never construct their own
-    // Table - they call registerTable() below and keep the returned instance,
-    // so the closure over this.data (and the type registry itself) stays
-    // inside DataManager.
-    this.tables = {};
+    // Every Table instance (characters, vows, narrations, events) is created
+    // here, keyed by entity type - this is the one place that knows what
+    // each entity type looks like (character stats/meters, vow rank rules,
+    // etc). CharacterManager/VowManager/StoryTeller just read/write through
+    // dataManager.tables.<type> - they don't define or construct tables.
+    this.tables = {
+      characters: new Table(() => this.data, 'characters', {
+        label: 'Character', defaultName: 'Custom Character',
+        buildDefaults: (data) => ({
+          description: data.description || '',
+          stats: {
+            edge: data.stats?.edge ?? 1,
+            heart: data.stats?.heart ?? 1,
+            iron: data.stats?.iron ?? 1,
+            shadow: data.stats?.shadow ?? 1,
+            wits: data.stats?.wits ?? 1
+          },
+          meters: {
+            health: { current: data.meters?.health?.current ?? 5, max: data.meters?.health?.max ?? 5 },
+            spirit: { current: data.meters?.spirit?.current ?? 5, max: data.meters?.spirit?.max ?? 5 },
+            supply: { current: data.meters?.supply?.current ?? 5, max: data.meters?.supply?.max ?? 5 },
+            momentum: {
+              current: data.meters?.momentum?.current ?? 2,
+              max: data.meters?.momentum?.max ?? 10,
+              min: data.meters?.momentum?.min ?? -6,
+              reset: data.meters?.momentum?.reset ?? 2
+            }
+          },
+          debilities: {
+            wounded: Boolean(data.debilities?.wounded),
+            shaken: Boolean(data.debilities?.shaken),
+            unprepared: Boolean(data.debilities?.unprepared),
+            encumbered: Boolean(data.debilities?.encumbered),
+            maimed: Boolean(data.debilities?.maimed),
+            corrupted: Boolean(data.debilities?.corrupted),
+            cursed: Boolean(data.debilities?.cursed),
+            tormented: Boolean(data.debilities?.tormented)
+          },
+          experience: {
+            earned: data.experience?.earned ?? 0,
+            spent: data.experience?.spent ?? 0
+          }
+        })
+      }),
+
+      vows: new Table(() => this.data, 'vows', {
+        label: 'Vow', defaultName: 'New Vow',
+        buildDefaults: (data) => {
+          const validRanks = ['troublesome', 'dangerous', 'formidable', 'extreme', 'epic'];
+          const rank = validRanks.includes(String(data.rank).toLowerCase()) ? String(data.rank).toLowerCase() : 'dangerous';
+          return {
+            description: data.description || '',
+            campaignId: data.campaignId || null,
+            rank: rank,
+            ticks: Math.max(0, Math.min(40, Number(data.ticks) || 0)),
+            characterIds: data.characterIds || [],
+            status: 'active',
+            createdAt: new Date().toISOString()
+          };
+        }
+      }),
+
+      narrations: new Table(() => this.data, 'narrations', {
+        label: 'Narration', defaultName: 'New Narration',
+        // TODO: shape per outline comment - "new object type with id,
+        // created_at, type, text". validFields/applyField not decided yet.
+        buildDefaults: (data) => ({
+          type: data.type || 'narration',
+          text: data.text || '',
+          createdAt: new Date().toISOString()
+        })
+      }),
+
+      events: new Table(() => this.data, 'events', {
+        label: 'Event', defaultName: 'New Event',
+        // TODO: event shape is much less defined in the outline than
+        // narration - logEvent(data) suggests a flexible passthrough (move
+        // made, dice result, stat changes, etc). Revisit once makeMove's
+        // shape is settled.
+        buildDefaults: (data) => ({
+          ...data,
+          createdAt: new Date().toISOString()
+        })
+      }),
+
+      // Flat/relational storage for stories - name/teaser plus *Ids[] arrays
+      // pointing into the other collections, never nested/hydrated data.
+      // Matches StoryTeller.activeStory's shape (see storyteller.js);
+      // newStory()/openStory()/saveStory() are still TODO stubs, this just
+      // gives them a real place to read/write once implemented.
+      stories: new Table(() => this.data, 'stories', {
+        label: 'Story', defaultName: 'New Story',
+        buildDefaults: (data) => ({
+          teaser: data.teaser || '',
+          moveIds: data.moveIds || [],
+          assetIds: data.assetIds || [],
+          oracleIds: data.oracleIds || [],
+          truthIds: data.truthIds || [],
+          activeTruthIds: data.activeTruthIds || [],
+          regionIds: data.regionIds || [],
+          creatureIds: data.creatureIds || [],
+          placeIds: data.placeIds || [],
+          vowIds: data.vowIds || [],
+          narrationIds: data.narrationIds || [],
+          eventIds: data.eventIds || []
+        })
+      })
+    };
   }
 
   get data() {
     return this.database.data;
-  }
-
-  // Creates (or replaces) a Table for the given entity type, bound to this
-  // DataManager's data, stores it in the registry, and returns it. Entity
-  // shape (buildDefaults/applyField/validFields) is still supplied by the
-  // caller - that's domain knowledge (e.g. what a "character" looks like)
-  // that belongs to CharacterManager/VowManager/StoryTeller, not here.
-  registerTable(type, config) {
-    const table = new Table(() => this.data, type, config);
-    this.tables[type] = table;
-    return table;
   }
 
   // Filters data[type] down to just the given ids - computed live on every

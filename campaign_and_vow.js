@@ -483,22 +483,9 @@ class VowManager {
     this.campaignManager = campaignManager;
     this.characterManager = characterManager;
 
-    this.vows = this.dataManager.registerTable('vows', {
-      label: 'Vow', defaultName: 'New Vow',
-      buildDefaults: (data) => {
-        const validRanks = ['troublesome', 'dangerous', 'formidable', 'extreme', 'epic'];
-        const rank = validRanks.includes(String(data.rank).toLowerCase()) ? String(data.rank).toLowerCase() : 'dangerous';
-        return {
-          description: data.description || '',
-          campaignId: data.campaignId || null,
-          rank: rank,
-          ticks: Math.max(0, Math.min(40, Number(data.ticks) || 0)),
-          characterIds: data.characterIds || [],
-          status: 'active',
-          createdAt: new Date().toISOString()
-        };
-      }
-    });
+    // Table instance and shape live on DataManager - this just reads/writes
+    // through it, doesn't define or construct it.
+    this.vows = this.dataManager.tables.vows;
   }
 
   setCampaignManager(campaignManager) {

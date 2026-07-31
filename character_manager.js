@@ -6,44 +6,9 @@ class CharacterManager {
     this.dataManager = dataManager;
     this.campaignManager = campaignManager;
 
-    this.characters = this.dataManager.registerTable('characters', {
-      label: 'Character', defaultName: 'Custom Character',
-      buildDefaults: (data) => ({
-        description: data.description || '',
-        stats: {
-          edge: data.stats?.edge ?? 1,
-          heart: data.stats?.heart ?? 1,
-          iron: data.stats?.iron ?? 1,
-          shadow: data.stats?.shadow ?? 1,
-          wits: data.stats?.wits ?? 1
-        },
-        meters: {
-          health: { current: data.meters?.health?.current ?? 5, max: data.meters?.health?.max ?? 5 },
-          spirit: { current: data.meters?.spirit?.current ?? 5, max: data.meters?.spirit?.max ?? 5 },
-          supply: { current: data.meters?.supply?.current ?? 5, max: data.meters?.supply?.max ?? 5 },
-          momentum: {
-            current: data.meters?.momentum?.current ?? 2,
-            max: data.meters?.momentum?.max ?? 10,
-            min: data.meters?.momentum?.min ?? -6,
-            reset: data.meters?.momentum?.reset ?? 2
-          }
-        },
-        debilities: {
-          wounded: Boolean(data.debilities?.wounded),
-          shaken: Boolean(data.debilities?.shaken),
-          unprepared: Boolean(data.debilities?.unprepared),
-          encumbered: Boolean(data.debilities?.encumbered),
-          maimed: Boolean(data.debilities?.maimed),
-          corrupted: Boolean(data.debilities?.corrupted),
-          cursed: Boolean(data.debilities?.cursed),
-          tormented: Boolean(data.debilities?.tormented)
-        },
-        experience: {
-          earned: data.experience?.earned ?? 0,
-          spent: data.experience?.spent ?? 0
-        }
-      })
-    });
+    // Table instance and shape live on DataManager - this just reads/writes
+    // through it, doesn't define or construct it.
+    this.characters = this.dataManager.tables.characters;
   }
 
   setCampaignManager(campaignManager) {

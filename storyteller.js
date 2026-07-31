@@ -42,39 +42,16 @@ class StoryTeller {
     // TODO: exact shape TBD; outline calls this "active_story".
     this.activeStory = null;
 
-    // narrations/events are new entity types, Table-backed like everything
-    // else (added to Database's schema in data_helpers.js). Registered via
-    // dataManager.registerTable() rather than `new Table(...)` directly -
-    // DataManager owns every Table instance (see data_helpers.js), so this
-    // is the only place the entity shape gets defined; the instance itself
-    // lives in dataManager.tables. NOTE: named *Table here, not
-    // this.narrations/this.events - the outline also wants
+    // Table instances and shape live on DataManager - this just reads/writes
+    // through them, doesn't define or construct them. NOTE: named *Table
+    // here, not this.narrations/this.events - the outline also wants
     // "narrations"/"events" as quick-access getters proxying the open story
     // (see below), and a class can't have both an own-property assignment
     // and a getter of the same name. Flagging this naming collision rather
     // than silently picking one - let me know if you want it resolved
     // differently.
-    this.narrationsTable = this.dataManager.registerTable('narrations', {
-      label: 'Narration', defaultName: 'New Narration',
-      // TODO: shape per outline comment - "new object type with id,
-      // created_at, type, text". validFields/applyField not decided yet.
-      buildDefaults: (data) => ({
-        type: data.type || 'narration',
-        text: data.text || '',
-        createdAt: new Date().toISOString()
-      })
-    });
-
-    this.eventsTable = this.dataManager.registerTable('events', {
-      label: 'Event', defaultName: 'New Event',
-      // TODO: event shape is much less defined in the outline than narration
-      // - logEvent(data) suggests a flexible passthrough (move made, dice
-      // result, stat changes, etc). Revisit once makeMove's shape is settled.
-      buildDefaults: (data) => ({
-        ...data,
-        createdAt: new Date().toISOString()
-      })
-    });
+    this.narrationsTable = this.dataManager.tables.narrations;
+    this.eventsTable = this.dataManager.tables.events;
   }
 
   // --- Story lifecycle ---
