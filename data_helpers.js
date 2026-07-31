@@ -38,7 +38,7 @@ class StorageAdapter {
 }
 
 // Base CRUD + validation for entities that live inside Database.data[type]
-// (moves, assets, oracles, truths, regions, places, beings, characters, vows).
+// (moves, assets, oracles, truths, regions, places, creatures, characters, vows).
 // Managers own the "attach to parent manifest" step, since that differs per type.
 class Table {
   constructor(getDatabase, type, config) {
@@ -155,7 +155,7 @@ class Database {
       truths: {},
       regions: {},
       places: {},
-      beings: {},
+      creatures: {},
       characters: {},
       vows: {}
     };
@@ -163,7 +163,7 @@ class Database {
 
   normalizeSchema() {
     if (!this.data) this.data = {};
-    const collections = ['moves', 'assets', 'oracles', 'truths', 'regions', 'places', 'beings', 'characters', 'vows'];
+    const collections = ['moves', 'assets', 'oracles', 'truths', 'regions', 'places', 'creatures', 'characters', 'vows'];
     for (const col of collections) {
       if (!this.data[col]) this.data[col] = {};
     }
@@ -218,7 +218,7 @@ class Database {
     const truths = {};
     const regions = {};
     const places = {};
-    const beings = {};
+    const creatures = {};
     const characters = {};
     const vows = {};
 
@@ -375,7 +375,7 @@ class Database {
     if (raw.atlas) parseRegions(raw.atlas);
     if (raw.regions) parseRegions(raw.regions);
 
-    const database = { moves, assets, oracles, truths, regions, places, beings, characters, vows };
+    const database = { moves, assets, oracles, truths, regions, places, creatures, characters, vows };
 
     const coreRuleset = {
       id: "ironsworn-core",
@@ -397,7 +397,7 @@ class Database {
       truths: Object.keys(database.truths),
       regions: Object.keys(database.regions),
       places: Object.keys(database.places),
-      beings: Object.keys(database.beings)
+      creatures: Object.keys(database.creatures)
     };
 
     return { database, ruleset: coreRuleset, worldSetting: coreWorldSetting };
@@ -471,5 +471,15 @@ class FileSystemAdapter {
       }
       return null;
     }
+  }
+}
+
+// Bundles StorageAdapter + Database into one handle, so classes that only
+// need "the data layer" (e.g. StoryTeller) take a single dependency instead
+// of wiring up storage and database separately themselves.
+class DataManager {
+  constructor(storageKey) {
+    this.storage = new StorageAdapter(storageKey);
+    this.database = new Database(this.storage);
   }
 }

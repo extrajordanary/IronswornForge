@@ -31,7 +31,7 @@ class IronswornApp {
   help() {
     console.group('%c Ironsworn Core Engine Root Help', 'color: #38bdf8; font-weight: bold; font-size: 14px;');
     console.log('%capp.rules.help()', 'color: #3b82f6; font-weight: bold;', '- Rulesets, Moves, Assets, Oracles API');
-    console.log('%capp.world.help()', 'color: #ec4899; font-weight: bold;', '- World Settings, Truths, Regions, Places, Beings API');
+    console.log('%capp.world.help()', 'color: #ec4899; font-weight: bold;', '- World Settings, Truths, Regions, Places, Creatures API');
     console.log('%capp.characters.help()', 'color: #06b6d4; font-weight: bold;', '- Character Sheets, Stats, Meters, XP API');
     console.log('%capp.campaigns.help()', 'color: #f59e0b; font-weight: bold;', '- Campaigns, Content Resolution, Truth Selection & Character Linking API');
     console.log('%capp.vows.help()', 'color: #8b5cf6; font-weight: bold;', '- Vows, Ranks, Progress, and Player-linking API');

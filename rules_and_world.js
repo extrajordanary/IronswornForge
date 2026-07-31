@@ -1,5 +1,5 @@
 // Ruleset & World managers: rulesets (moves/assets/oracles) and world
-// settings (truths/regions/places/beings). Depends on data_helpers.js
+// settings (truths/regions/places/creatures). Depends on data_helpers.js
 // (Table, Database) being loaded first.
 
 class RulesetManager {
@@ -598,8 +598,8 @@ class WorldManager {
       }
     });
 
-    this.beings = new Table(() => this.database.data, 'beings', {
-      label: 'Being', ownerNamespace: 'world', defaultName: 'Custom Being',
+    this.creatures = new Table(() => this.database.data, 'creatures', {
+      label: 'Creature', ownerNamespace: 'world', defaultName: 'Custom Creature',
       validFields: ['name', 'category', 'description', 'regions', 'locations'],
       buildDefaults: (data) => {
         const rawRegions = data.regions || (data.region ? [data.region] : []);
@@ -627,7 +627,7 @@ class WorldManager {
       truths: this.truths,
       regions: this.regions,
       places: this.places,
-      beings: this.beings
+      creatures: this.creatures
     };
   }
 
@@ -645,16 +645,16 @@ class WorldManager {
     console.log('%c.deleteRegion(regionId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom region');
     console.log('%c.createPlace(worldIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom place in database & attaches to world setting');
     console.log('%c.deletePlace(placeId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom place');
-    console.log('%c.createBeing(worldIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom being (NPC/Creature) in database & attaches to world setting');
-    console.log('%c.deleteBeing(beingId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom being');
-    console.log('%c.addToWorldSettings(worldIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Adds truth/region/place/being ID to custom world settings manifest');
+    console.log('%c.createCreature(worldIdOrName, data)', 'color: #10b981; font-weight: bold;', '- Creates custom creature (NPC) in database & attaches to world setting');
+    console.log('%c.deleteCreature(creatureId)', 'color: #10b981; font-weight: bold;', '- Soft deletes custom creature');
+    console.log('%c.addToWorldSettings(worldIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Adds truth/region/place/creature ID to custom world settings manifest');
     console.log('%c.removeFromWorldSettings(worldIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Removes entity ID from custom world settings manifest');
     console.log('%c.clone(worldIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into database and appends ID to world settings manifest');
     console.log('%c.cloneAndReplace(worldIdOrName, entityId)', 'color: #10b981; font-weight: bold;', '- Clones entity into database and REPLACES original ID in world settings manifest');
     console.log('%c.updateTruth(truthId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom truth ("name", "category", "options")');
     console.log('%c.updateRegion(regionId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom region ("name", "category", "description")');
     console.log('%c.updatePlace(placeId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom place ("name", "category", "description", "regionId")');
-    console.log('%c.updateBeing(beingId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom being ("name", "category", "description", "regions", "locations")');
+    console.log('%c.updateCreature(creatureId, field, value)', 'color: #10b981; font-weight: bold;', '- Single-field update on custom creature ("name", "category", "description", "regions", "locations")');
     console.groupEnd();
   }
 
@@ -693,7 +693,7 @@ class WorldManager {
       createTruth: (data) => self.createTruth(world.id, data),
       createRegion: (data) => self.createRegion(world.id, data),
       createPlace: (data) => self.createPlace(world.id, data),
-      createBeing: (data) => self.createBeing(world.id, data),
+      createCreature: (data) => self.createCreature(world.id, data),
       update: (field, value) => self.updateWorldSettings(world.id, field, value),
       delete: () => self.deleteWorldSettings(world.id)
     };
@@ -709,7 +709,7 @@ class WorldManager {
       truthCount: w.truths?.length || 0,
       regionCount: w.regions?.length || 0,
       placeCount: w.places?.length || 0,
-      beingCount: w.beings?.length || 0
+      creatureCount: w.creatures?.length || 0
     }));
   }
 
@@ -729,7 +729,7 @@ class WorldManager {
       truths: [...(source.truths || [])],
       regions: [...(source.regions || [])],
       places: [...(source.places || [])],
-      beings: [...(source.beings || [])]
+      creatures: [...(source.creatures || [])]
     };
 
     this.worldSettings[newId] = newWorld;
@@ -867,31 +867,31 @@ class WorldManager {
     return place;
   }
 
-  createBeing(worldIdOrName, data) {
+  createCreature(worldIdOrName, data) {
     const world = this.getWorldSettings(worldIdOrName);
     if (!world) {
       console.error(`❌ World setting "${worldIdOrName}" not found.`);
       return null;
     }
     if (!world.isCustom) {
-      console.error(`🛡️ Guard Triggered: Cannot attach custom being to Core world setting [${world.id}].`);
+      console.error(`🛡️ Guard Triggered: Cannot attach custom creature to Core world setting [${world.id}].`);
       return null;
     }
 
-    const newBeing = this.beings.create(data);
-    this.worldSettings[world.id].beings.push(newBeing._id);
+    const newCreature = this.creatures.create(data);
+    this.worldSettings[world.id].creatures.push(newCreature._id);
     this.persist();
     this.database.persist();
 
-    console.log(`✨ Created Being [%c${newBeing._id}%c] in storage and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
-    return newBeing;
+    console.log(`✨ Created Creature [%c${newCreature._id}%c] in storage and attached to World Setting "%c${world.name}%c"`, 'color: #10b981;', '', 'color: #38bdf8;', '');
+    return newCreature;
   }
 
-  deleteBeing(beingId) {
-    const being = this.beings.softDelete(beingId);
-    if (!being) return null;
+  deleteCreature(creatureId) {
+    const creature = this.creatures.softDelete(creatureId);
+    if (!creature) return null;
     this.database.persist();
-    return being;
+    return creature;
   }
 
   addToWorldSettings(worldIdOrName, entityId) {
@@ -911,7 +911,7 @@ class WorldManager {
     }
 
     if (!type) {
-      console.error(`❌ Entity "${entityId}" not found (truths/regions/places/beings).`);
+      console.error(`❌ Entity "${entityId}" not found (truths/regions/places/creatures).`);
       return null;
     }
 
@@ -1051,10 +1051,10 @@ class WorldManager {
     return place;
   }
 
-  updateBeing(beingId, field, value) {
-    const being = this.beings.update(beingId, field, value);
-    if (!being) return null;
+  updateCreature(creatureId, field, value) {
+    const creature = this.creatures.update(creatureId, field, value);
+    if (!creature) return null;
     this.database.persist();
-    return being;
+    return creature;
   }
 }

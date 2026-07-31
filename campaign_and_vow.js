@@ -33,7 +33,7 @@ class CampaignManager {
     console.log('%c.getCampaignTruths / getCampaignTruth(campaignIdOrName, [truthId])', 'color: #10b981; font-weight: bold;', '- Resolves active truth(s) for the campaign\'s world setting');
     console.log('%c.getCampaignRegions / getCampaignRegion(campaignIdOrName, [regionId])', 'color: #10b981; font-weight: bold;', '- Resolves active region(s) for the campaign\'s world setting');
     console.log('%c.getCampaignPlaces / getCampaignPlace(campaignIdOrName, [placeId])', 'color: #10b981; font-weight: bold;', '- Resolves active place(s) for the campaign\'s world setting');
-    console.log('%c.getCampaignBeings / getCampaignBeing(campaignIdOrName, [beingId])', 'color: #10b981; font-weight: bold;', '- Resolves active being(s) for the campaign\'s world setting');
+    console.log('%c.getCampaignCreatures / getCampaignCreature(campaignIdOrName, [creatureId])', 'color: #10b981; font-weight: bold;', '- Resolves active creature(s) for the campaign\'s world setting');
     console.log('%c.selectTruth(campaignIdOrName, truthId, optionIdOrText)', 'color: #10b981; font-weight: bold;', '- Records the chosen truth option for this campaign (pass null to clear)');
     console.log('%c.getSelectedTruths(campaignIdOrName)', 'color: #10b981; font-weight: bold;', '- Returns table summary of active truth categories and selected options');
     console.log('%c.deleteCampaign(campaignId)', 'color: #10b981; font-weight: bold;', '- Soft deletes campaign');
@@ -76,8 +76,8 @@ class CampaignManager {
       getRegion: (regionId) => self.getCampaignRegion(campaign._id, regionId),
       getPlaces: () => self.getCampaignPlaces(campaign._id),
       getPlace: (placeId) => self.getCampaignPlace(campaign._id, placeId),
-      getBeings: () => self.getCampaignBeings(campaign._id),
-      getBeing: (beingId) => self.getCampaignBeing(campaign._id, beingId),
+      getCreatures: () => self.getCampaignCreatures(campaign._id),
+      getCreature: (creatureId) => self.getCampaignCreature(campaign._id, creatureId),
       selectTruth: (truthId, optionIdOrText) => self.selectTruth(campaign._id, truthId, optionIdOrText),
       getSelectedTruths: () => self.getSelectedTruths(campaign._id),
       delete: () => self.deleteCampaign(campaign._id)
@@ -384,7 +384,7 @@ class CampaignManager {
     return this.database.data.places?.[placeId] || null;
   }
 
-  getCampaignBeings(campaignIdOrName) {
+  getCampaignCreatures(campaignIdOrName) {
     const campaign = this.getCampaign(campaignIdOrName);
     if (!campaign) {
       console.error(`❌ Campaign "${campaignIdOrName}" not found.`);
@@ -392,25 +392,25 @@ class CampaignManager {
     }
     const world = this.worldManager.getWorldSettings(campaign.worldId) || this.worldManager.getWorldSettings('ironsworn-core-world');
     if (!world) return {};
-    const activeBeings = {};
-    for (const id of world.beings || []) {
-      if (this.database.data.beings?.[id]) activeBeings[id] = this.database.data.beings[id];
+    const activeCreatures = {};
+    for (const id of world.creatures || []) {
+      if (this.database.data.creatures?.[id]) activeCreatures[id] = this.database.data.creatures[id];
     }
-    return activeBeings;
+    return activeCreatures;
   }
 
-  getCampaignBeing(campaignIdOrName, beingId) {
+  getCampaignCreature(campaignIdOrName, creatureId) {
     const campaign = this.getCampaign(campaignIdOrName);
     if (!campaign) {
       console.error(`❌ Campaign "${campaignIdOrName}" not found.`);
       return null;
     }
     const world = this.worldManager.getWorldSettings(campaign.worldId) || this.worldManager.getWorldSettings('ironsworn-core-world');
-    if (!world?.beings?.includes(beingId)) {
-      console.error(`❌ Being "${beingId}" is not active in campaign world setting "${campaign.worldId}".`);
+    if (!world?.creatures?.includes(creatureId)) {
+      console.error(`❌ Creature "${creatureId}" is not active in campaign world setting "${campaign.worldId}".`);
       return null;
     }
-    return this.database.data.beings?.[beingId] || null;
+    return this.database.data.creatures?.[creatureId] || null;
   }
 
   selectTruth(campaignIdOrName, truthId, optionIdOrText = null) {
