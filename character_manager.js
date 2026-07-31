@@ -338,3 +338,29 @@ class CharacterManager {
     return this.getCharacter(characterId);
   }
 }
+
+
+  // // characters: per the outline, this is "prob CharacterManager" - i.e. these
+  // // sub-methods likely just delegate straight to this.characterManager
+  // // (existing methods from character_manager.js) rather than being
+  // // reimplemented here.
+  // characters = {
+  //   list: () => {
+  //     // TODO: probably this.characterManager.getAllCharacters(), scoped to
+  //     // the open story's characterIds.
+  //   },
+  //   view: (characterId) => {
+  //     // TODO: probably this.characterManager.getCharacter(characterId).
+  //   },
+  //   addAsset: (characterId, assetId) => {
+  //     // TODO: no equivalent method exists on CharacterManager yet - assets
+  //     // aren't currently attached to characters anywhere in the engine, this
+  //     // may be new ground, not a delegation.
+  //   },
+  //   removeAsset: (characterId, assetId) => {
+  //     // TODO: same as addAsset - likely new, not an existing delegation.
+  //   },
+  //   updateAsset: (characterId, assetId, data) => {
+  //     // TODO: same as addAsset - likely new, not an existing delegation.
+  //   }
+  // };

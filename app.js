@@ -45,12 +45,12 @@ class IronswornApp {
       }).sort();
     };
 
+    // Only the public interface - app and app.storyteller. dataManager and
+    // storyteller's internal managers (characterManager/vowManager) are
+    // implementation details, not exposed here for now.
     const modules = [
       { name: 'app (IronswornApp)', ref: this },
-      { name: 'app.dataManager (DataManager)', ref: this.dataManager },
-      { name: 'app.storyteller (StoryTeller)', ref: this.storyteller },
-      { name: 'app.storyteller.characterManager (CharacterManager)', ref: this.storyteller?.characterManager },
-      { name: 'app.storyteller.vowManager (VowManager)', ref: this.storyteller?.vowManager }
+      { name: 'app.storyteller (StoryTeller)', ref: this.storyteller }
     ];
 
     console.group('%c 🗺️ App Nested Methods Directory', 'color: #8b5cf6; font-weight: bold; font-size: 14px;');

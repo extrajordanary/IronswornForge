@@ -8,7 +8,7 @@
 /*
 storyteller class (aka story manager)
 
-save_file = {
+saveFile = {
     name
     teaser
     move_ids[]
@@ -25,23 +25,20 @@ save_file = {
     event_ids[]
 }
 
-active_story = {
+activeStory = {
     name
     teaser
-    universe { # maybe not a helpful wrapper unless using UniverseManager?
-        moves{}
-        assets{}
-        oracles{}
-        truths{}
-        regions{}
-    }
-    active_truths{}
-    characters{} = CharacterManager
-    creatures{}
-    places{}
-    vows{}
-    narrations{}
-    events{}
+    moves{} // hydrate from full db
+    assets{} // hydrate from full db
+    oracles{} // hydrate from full db
+    truths{} // must include properties indicating which were in active_truth_ids
+    regions{} // hydrate from full db
+    characters{}  // hydrate from full db
+    creatures{} // hydrate from full db
+    places{} // hydrate from full db
+    vows{} // hydrate from full db
+    narrations{} // hydrate from full db
+    events{} // hydrate from full db
 }
 
 #new_story = creates new story from template (not yet saved)

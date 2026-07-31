@@ -33,14 +33,7 @@ class StoryTeller {
     // access - only a one-time read of dataManager.data at openStory() time.
     // Flagging in case that assumption is wrong.
 
-    // Flat dict of story manifests - same shape class as CampaignManager's
-    // this.campaigns / RulesetManager's this.rulesets (plain top-level
-    // manifest dict, not Table-backed). Per the outline's save_file:
-    // { id, name, teaser, moveIds[], assetIds[], oracleIds[], truthIds[],
-    //   activeTruthIds[], regionIds[], characterIds[], creatureIds[],
-    //   placeIds[], vowIds[], narrationIds[], eventIds[] }
-    // TODO: confirm field names (camelCased from the outline's snake_case).
-    this.stories = {};
+
 
     // The currently-opened story's hydrated data - only the entities actually
     // referenced by the open story's *Ids arrays, copied out of
@@ -82,12 +75,24 @@ class StoryTeller {
 
   // --- Story lifecycle ---
 
-  newStory(data) {
-    // TODO: creates a new story manifest from a template (outline: "not yet
-    // saved" - builds the in-memory this.stories[id] entry but doesn't
-    // necessarily persist until saveStory() is called). Needs an id scheme -
-    // possibly the same custom/<type>/<slug>_<timestamp> pattern Table.create
-    // uses (data_helpers.js), even though stories aren't Table-backed.
+  newStory() {
+    // TODO: creates a new story manifest from a template
+    // it can be saved,edited,played, or deleted from there
+    // newStory = {
+    //     name = "New Story"
+    //     teaser = "Adventure and duty call..."
+    //     moves{} // hydrate from full db, all from Ironsworn Rulebook
+    //     assets{} // hydrate from full db, all from Ironsworn Rulebook
+    //     oracles{} // hydrate from full db, all from Ironsworn Rulebook
+    //     truths{} // , all from Ironsworn Rulebook, all of them start as inactive
+    //     regions{} // hydrate from full db, all from Ironsworn Rulebook
+    //     characters{}  // hydrate from full db
+    //     creatures{} // empty
+    //     places{} // empty
+    //     vows{} // empty
+    //     narrations{} // empty
+    //     events{} // empty
+    // }
   }
 
   openStory(idOrName) {
@@ -95,13 +100,29 @@ class StoryTeller {
     // this.activeStory with the FULL entity data for only those referenced
     // IDs, read out of dataManager.data - not a live reference. This
     // is the one place StoryTeller reads from the database at all.
+    // activeStory = {
+    //     name
+    //     teaser
+    //     moves{} // hydrate from full db
+    //     assets{} // hydrate from full db
+    //     oracles{} // hydrate from full db
+    //     truths{} // must include properties indicating which were in active_truth_ids
+    //     regions{} // hydrate from full db
+    //     characters{}  // hydrate from full db
+    //     creatures{} // hydrate from full db
+    //     places{} // hydrate from full db
+    //     vows{} // hydrate from full db
+    //     narrations{} // hydrate from full db
+    //     events{} // hydrate from full db
+    // }
   }
 
   saveStory(idOrName) {
-    // TODO: persists the current story back to storage. Unclear yet whether
-    // this writes activeStory's hydrated copies anywhere or only the *Ids
-    // lists + story metadata - save_file is described as ids-only, so
-    // probably just the id lists.
+    // TODO: persists the current story back to storage database / Story table. 
+    // Per the outline's save_file:
+    // { id, name, teaser, moveIds[], assetIds[], oracleIds[], truthIds[],
+    //   activeTruthIds[], regionIds[], characterIds[], creatureIds[],
+    //   placeIds[], vowIds[], narrationIds[], eventIds[] }
   }
 
   finishStory(idOrName) {
@@ -126,102 +147,58 @@ class StoryTeller {
   // story only (this.activeStory) - null if no story is open. Never a live
   // database view. ---
 
-  get names() {
-    // TODO: outline literally says "names" (plural) here but every other
-    // reference to the story's name is singular ("active_story.name") -
-    // flagging in case this is a typo for `name`, using the literal outline
-    // name for now since exact naming was called out as important.
-    return null;
+  get name() {
+    return this.activeStory.name;
   }
 
   get teaser() {
-    // TODO: quick access via this.activeStory, otherwise null.
-    return null;
+    return this.activeStory.teaser
   }
 
   get moves() {
-    // TODO: quick access via this.activeStory, otherwise null.
-    return null;
+    return this.activeStory.moves
   }
 
   get assets() {
-    // TODO: quick access via this.activeStory, otherwise null.
-    return null;
+    return this.activeStory.assets
   }
 
   get oracles() {
-    // TODO: quick access via this.activeStory, otherwise null.
-    return null;
+    return this.activeStory.oracles
   }
 
   get truths() {
-    // TODO: quick access via this.activeStory, otherwise null.
-    return null;
+    return this.activeStory.truths
   }
 
   get regions() {
-    // TODO: quick access via this.activeStory, otherwise null.
-    return null;
+    return this.activeStory.regions
   }
 
   get activeTruths() {
-    // TODO: quick access via this.activeStory, otherwise null.
-    return null;
+    return this.activeStory.activeTruths
   }
 
   get creatures() {
-    // TODO: quick access via this.activeStory, otherwise null.
-    return null;
+    return this.activeStory.creatures
   }
 
   get places() {
-    // TODO: quick access via this.activeStory, otherwise null.
-    return null;
+    return this.activeStory.places
   }
 
   get vows() {
-    // TODO: quick access via this.activeStory, otherwise null. Read-only view
-    // - actual vow mutation still goes through this.vowManager (e.g. from
-    // makeMove), never reimplemented here.
-    return null;
+    return this.activeStory.vows
   }
 
   get narrations() {
-    // TODO: quick access via this.activeStory, otherwise null. See the
-    // constructor note above re: this vs. this.narrationsTable.
-    return null;
+    return this.activeStory.narrations
   }
 
   get events() {
-    // TODO: quick access via this.activeStory, otherwise null. See the
-    // constructor note above re: this vs. this.eventsTable.
-    return null;
+    return this.activeStory.events
   }
 
-  // characters: per the outline, this is "prob CharacterManager" - i.e. these
-  // sub-methods likely just delegate straight to this.characterManager
-  // (existing methods from character_manager.js) rather than being
-  // reimplemented here.
-  characters = {
-    list: () => {
-      // TODO: probably this.characterManager.getAllCharacters(), scoped to
-      // the open story's characterIds.
-    },
-    view: (characterId) => {
-      // TODO: probably this.characterManager.getCharacter(characterId).
-    },
-    addAsset: (characterId, assetId) => {
-      // TODO: no equivalent method exists on CharacterManager yet - assets
-      // aren't currently attached to characters anywhere in the engine, this
-      // may be new ground, not a delegation.
-    },
-    removeAsset: (characterId, assetId) => {
-      // TODO: same as addAsset - likely new, not an existing delegation.
-    },
-    updateAsset: (characterId, assetId, data) => {
-      // TODO: same as addAsset - likely new, not an existing delegation.
-    }
-  };
 
   // --- Moves ---
 
@@ -234,11 +211,9 @@ class StoryTeller {
 
   makeMove(moveId, playerId) {
     // TODO: intended flow - look up the move, look up the player's relevant
-    // stat via this.characterManager, resolve via a DiceAndOutcomeManager
+    // stats, resolve via a DiceAndOutcomeManager
     // instance (rollAction/rollChallenge/resolveMove), log the full outcome
-    // via this.logEvent(...), and apply any resulting effects (stat/meter
-    // changes via this.characterManager, vow progress via this.vowManager -
-    // reusing markProgress etc., never reimplementing tick/rank math here).
+    // via this.logEvent(...), and apply any resulting effects 
   }
 
   // --- Narration / events ---
