@@ -487,10 +487,39 @@ class DataManager {
     this.database = new Database(this.storage);
     this.fs = new FileSystemAdapter();
     this.activeFileHandle = null;
+
+    // Every Table instance (characters, vows, narrations, events, ...) lives
+    // here, keyed by entity type. Other managers never construct their own
+    // Table - they call registerTable() below and keep the returned instance,
+    // so the closure over this.data (and the type registry itself) stays
+    // inside DataManager.
+    this.tables = {};
   }
 
   get data() {
     return this.database.data;
+  }
+
+  // Creates (or replaces) a Table for the given entity type, bound to this
+  // DataManager's data, stores it in the registry, and returns it. Entity
+  // shape (buildDefaults/applyField/validFields) is still supplied by the
+  // caller - that's domain knowledge (e.g. what a "character" looks like)
+  // that belongs to CharacterManager/VowManager/StoryTeller, not here.
+  registerTable(type, config) {
+    const table = new Table(() => this.data, type, config);
+    this.tables[type] = table;
+    return table;
+  }
+
+  // Filters data[type] down to just the given ids - computed live on every
+  // call, never cached, so it can never go stale after a mutation elsewhere.
+  getData(type, ids) {
+    const source = this.data[type] || {};
+    const result = {};
+    for (const id of ids || []) {
+      if (source[id]) result[id] = source[id];
+    }
+    return result;
   }
 
   async init() {

@@ -6,7 +6,7 @@ class CharacterManager {
     this.dataManager = dataManager;
     this.campaignManager = campaignManager;
 
-    this.characters = new Table(() => this.dataManager.data, 'characters', {
+    this.characters = this.dataManager.registerTable('characters', {
       label: 'Character', defaultName: 'Custom Character',
       buildDefaults: (data) => ({
         description: data.description || '',
@@ -337,30 +337,31 @@ class CharacterManager {
     console.log(`🌟 Spent %c${qty}%c XP (Total Spent: ${character.experience.spent}/${earned}) on Character [%c${characterId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
     return this.getCharacter(characterId);
   }
+
+  // Storyteller-facing sub-API (list/view/addAsset/removeAsset/updateAsset)
+  // from the original outline - list/view are thin, real wrappers over
+  // already-working methods; addAsset/removeAsset/updateAsset stay TODO
+  // stubs since no asset-attachment concept exists anywhere in the engine
+  // yet, so they're new ground, not a delegation.
+
+  list() {
+    return this.getAllCharacters();
+  }
+
+  view(characterId) {
+    return this.getCharacter(characterId);
+  }
+
+  addAsset(characterId, assetId) {
+    // TODO: no equivalent concept exists yet - assets aren't currently
+    // attached to characters anywhere in the engine.
+  }
+
+  removeAsset(characterId, assetId) {
+    // TODO: same as addAsset - new ground, not an existing delegation.
+  }
+
+  updateAsset(characterId, assetId, data) {
+    // TODO: same as addAsset - new ground, not an existing delegation.
+  }
 }
-
-
-  // // characters: per the outline, this is "prob CharacterManager" - i.e. these
-  // // sub-methods likely just delegate straight to this.characterManager
-  // // (existing methods from character_manager.js) rather than being
-  // // reimplemented here.
-  // characters = {
-  //   list: () => {
-  //     // TODO: probably this.characterManager.getAllCharacters(), scoped to
-  //     // the open story's characterIds.
-  //   },
-  //   view: (characterId) => {
-  //     // TODO: probably this.characterManager.getCharacter(characterId).
-  //   },
-  //   addAsset: (characterId, assetId) => {
-  //     // TODO: no equivalent method exists on CharacterManager yet - assets
-  //     // aren't currently attached to characters anywhere in the engine, this
-  //     // may be new ground, not a delegation.
-  //   },
-  //   removeAsset: (characterId, assetId) => {
-  //     // TODO: same as addAsset - likely new, not an existing delegation.
-  //   },
-  //   updateAsset: (characterId, assetId, data) => {
-  //     // TODO: same as addAsset - likely new, not an existing delegation.
-  //   }
-  // };

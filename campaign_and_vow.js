@@ -483,7 +483,7 @@ class VowManager {
     this.campaignManager = campaignManager;
     this.characterManager = characterManager;
 
-    this.vows = new Table(() => this.dataManager.data, 'vows', {
+    this.vows = this.dataManager.registerTable('vows', {
       label: 'Vow', defaultName: 'New Vow',
       buildDefaults: (data) => {
         const validRanks = ['troublesome', 'dangerous', 'formidable', 'extreme', 'epic'];

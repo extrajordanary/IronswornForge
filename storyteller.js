@@ -43,14 +43,18 @@ class StoryTeller {
     this.activeStory = null;
 
     // narrations/events are new entity types, Table-backed like everything
-    // else (added to Database's schema in data_helpers.js). NOTE: named
-    // *Table here, not this.narrations/this.events - the outline also wants
+    // else (added to Database's schema in data_helpers.js). Registered via
+    // dataManager.registerTable() rather than `new Table(...)` directly -
+    // DataManager owns every Table instance (see data_helpers.js), so this
+    // is the only place the entity shape gets defined; the instance itself
+    // lives in dataManager.tables. NOTE: named *Table here, not
+    // this.narrations/this.events - the outline also wants
     // "narrations"/"events" as quick-access getters proxying the open story
     // (see below), and a class can't have both an own-property assignment
     // and a getter of the same name. Flagging this naming collision rather
     // than silently picking one - let me know if you want it resolved
     // differently.
-    this.narrationsTable = new Table(() => this.dataManager.data, 'narrations', {
+    this.narrationsTable = this.dataManager.registerTable('narrations', {
       label: 'Narration', defaultName: 'New Narration',
       // TODO: shape per outline comment - "new object type with id,
       // created_at, type, text". validFields/applyField not decided yet.
@@ -61,7 +65,7 @@ class StoryTeller {
       })
     });
 
-    this.eventsTable = new Table(() => this.dataManager.data, 'events', {
+    this.eventsTable = this.dataManager.registerTable('events', {
       label: 'Event', defaultName: 'New Event',
       // TODO: event shape is much less defined in the outline than narration
       // - logEvent(data) suggests a flexible passthrough (move made, dice
@@ -76,53 +80,44 @@ class StoryTeller {
   // --- Story lifecycle ---
 
   newStory() {
-    // TODO: creates a new story manifest from a template
-    // it can be saved,edited,played, or deleted from there
-    // newStory = {
-    //     name = "New Story"
-    //     teaser = "Adventure and duty call..."
-    //     moves{} // hydrate from full db, all from Ironsworn Rulebook
-    //     assets{} // hydrate from full db, all from Ironsworn Rulebook
-    //     oracles{} // hydrate from full db, all from Ironsworn Rulebook
-    //     truths{} // , all from Ironsworn Rulebook, all of them start as inactive
-    //     regions{} // hydrate from full db, all from Ironsworn Rulebook
-    //     characters{}  // hydrate from full db
-    //     creatures{} // empty
-    //     places{} // empty
-    //     vows{} // empty
-    //     narrations{} // empty
-    //     events{} // empty
+    // TODO: creates a new story from a template - it can be saved, edited,
+    // played, or deleted from there. this.activeStory is the relational
+    // record itself (ID lists only, no hydrated copies - see the getters
+    // below for how content actually gets resolved):
+    // activeStory = {
+    //     name: "New Story"
+    //     teaser: "Adventure and duty call..."
+    //     moveIds[] // all core moves, from Ironsworn Rulebook
+    //     assetIds[] // all core assets, from Ironsworn Rulebook
+    //     oracleIds[] // all core oracles, from Ironsworn Rulebook
+    //     truthIds[] // all core truths, from Ironsworn Rulebook
+    //     activeTruthIds[] // empty - none selected yet
+    //     regionIds[] // all core regions, from Ironsworn Rulebook
+    //     creatureIds[] // empty
+    //     placeIds[] // empty
+    //     vowIds[] // empty
+    //     narrationIds[] // empty
+    //     eventIds[] // empty
     // }
+    // (no characterIds - characters delegates straight to this.characterManager,
+    // same as it always has, not scoped per-story right now)
   }
 
   openStory(idOrName) {
-    // TODO: loads a story's save_file (the flat *Ids arrays) and hydrates
-    // this.activeStory with the FULL entity data for only those referenced
-    // IDs, read out of dataManager.data - not a live reference. This
-    // is the one place StoryTeller reads from the database at all.
-    // activeStory = {
-    //     name
-    //     teaser
-    //     moves{} // hydrate from full db
-    //     assets{} // hydrate from full db
-    //     oracles{} // hydrate from full db
-    //     truths{} // must include properties indicating which were in active_truth_ids
-    //     regions{} // hydrate from full db
-    //     characters{}  // hydrate from full db
-    //     creatures{} // hydrate from full db
-    //     places{} // hydrate from full db
-    //     vows{} // hydrate from full db
-    //     narrations{} // hydrate from full db
-    //     events{} // hydrate from full db
-    // }
+    // TODO: looks up a story (by id or name - shape TBD, no this.stories dict
+    // right now, single active story only) and assigns it directly to
+    // this.activeStory. No hydration/copying - the getters below resolve
+    // content live from dataManager.data each time they're read, so this
+    // never goes stale after e.g. makeMove() changes something.
   }
 
   saveStory(idOrName) {
-    // TODO: persists the current story back to storage database / Story table. 
-    // Per the outline's save_file:
-    // { id, name, teaser, moveIds[], assetIds[], oracleIds[], truthIds[],
-    //   activeTruthIds[], regionIds[], characterIds[], creatureIds[],
-    //   placeIds[], vowIds[], narrationIds[], eventIds[] }
+    // TODO: persists the current story's relational record (id, name, teaser,
+    // moveIds[], assetIds[], oracleIds[], truthIds[], activeTruthIds[],
+    // regionIds[], creatureIds[], placeIds[], vowIds[], narrationIds[],
+    // eventIds[]) back to storage. Since there's no this.stories dict yet,
+    // "back to storage" needs a real destination decided before this is
+    // implemented for real.
   }
 
   finishStory(idOrName) {
@@ -148,57 +143,74 @@ class StoryTeller {
   // database view. ---
 
   get name() {
-    return this.activeStory.name;
+    return this.activeStory?.name ?? null;
   }
 
   get teaser() {
-    return this.activeStory.teaser
+    return this.activeStory?.teaser ?? null;
   }
 
   get moves() {
-    return this.activeStory.moves
+    if (!this.activeStory) return null;
+    return this.dataManager.getData('moves', this.activeStory.moveIds);
   }
 
   get assets() {
-    return this.activeStory.assets
+    if (!this.activeStory) return null;
+    return this.dataManager.getData('assets', this.activeStory.assetIds);
   }
 
   get oracles() {
-    return this.activeStory.oracles
+    if (!this.activeStory) return null;
+    return this.dataManager.getData('oracles', this.activeStory.oracleIds);
   }
 
   get truths() {
-    return this.activeStory.truths
+    // TODO: exact shape not decided - per todo.md, each entry should also
+    // carry whether it's in activeTruthIds, not just which truths are active.
+    if (!this.activeStory) return null;
+    return this.dataManager.getData('truths', this.activeStory.truthIds);
   }
 
   get regions() {
-    return this.activeStory.regions
+    if (!this.activeStory) return null;
+    return this.dataManager.getData('regions', this.activeStory.regionIds);
   }
 
   get activeTruths() {
-    return this.activeStory.activeTruths
+    if (!this.activeStory) return null;
+    return this.dataManager.getData('truths', this.activeStory.activeTruthIds);
   }
 
   get creatures() {
-    return this.activeStory.creatures
+    if (!this.activeStory) return null;
+    return this.dataManager.getData('creatures', this.activeStory.creatureIds);
   }
 
   get places() {
-    return this.activeStory.places
+    if (!this.activeStory) return null;
+    return this.dataManager.getData('places', this.activeStory.placeIds);
   }
 
   get vows() {
-    return this.activeStory.vows
+    // Read-only view, scoped to this story - actual vow mutation still goes
+    // through this.vowManager (e.g. from makeMove), never reimplemented here.
+    if (!this.activeStory) return null;
+    return this.dataManager.getData('vows', this.activeStory.vowIds);
   }
 
   get narrations() {
-    return this.activeStory.narrations
+    // narrations/events are per-story, not globally shared like moves/assets/
+    // etc., but they still live in dataManager.data (via narrationsTable/
+    // eventsTable), so the same getData() used everywhere else applies.
+    if (!this.activeStory) return null;
+    return this.dataManager.getData('narrations', this.activeStory.narrationIds);
   }
 
   get events() {
-    return this.activeStory.events
+    if (!this.activeStory) return null;
+    return this.dataManager.getData('events', this.activeStory.eventIds);
   }
-
 
   // --- Moves ---
 
@@ -211,9 +223,11 @@ class StoryTeller {
 
   makeMove(moveId, playerId) {
     // TODO: intended flow - look up the move, look up the player's relevant
-    // stats, resolve via a DiceAndOutcomeManager
+    // stat via this.characterManager, resolve via a DiceAndOutcomeManager
     // instance (rollAction/rollChallenge/resolveMove), log the full outcome
-    // via this.logEvent(...), and apply any resulting effects 
+    // via this.logEvent(...), and apply any resulting effects (stat/meter
+    // changes via this.characterManager, vow progress via this.vowManager -
+    // reusing markProgress etc., never reimplementing tick/rank math here).
   }
 
   // --- Narration / events ---
