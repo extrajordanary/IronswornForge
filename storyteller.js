@@ -1,30 +1,37 @@
-// StoryTeller: the narrative/story layer that replaces CampaignManager's role.
-// Deliberately has ZERO dependency on CampaignManager - campaign_and_vow.js's
-// Campaign code is untouched and still available, StoryTeller just doesn't
-// call into it. VowManager IS reused (see makeMove) rather than reimplemented.
+// StoryTeller: the primary controller for the app, replacing CampaignManager's
+// (and RulesetManager's/WorldManager's) role. campaign_and_vow.js's
+// CampaignManager and rules_and_world.js's RulesetManager/WorldManager are
+// untouched and still available in the codebase, but IronswornApp no longer
+// constructs them - StoryTeller doesn't call into them. CharacterManager and
+// VowManager ARE reused (constructed internally below, see makeMove for
+// VowManager) rather than reimplemented.
 //
 // SKELETON ONLY - every method below is a stub with a TODO note describing my
 // current understanding, not final logic. Method/property names are exact per
 // the original outline (camelCased) - not placeholders, don't rename them
 // without saying so first.
 //
-// Depends on data_helpers.js (Table, DataManager), and reuses CharacterManager
-// + VowManager instances passed in (not the classes' files directly).
+// Depends on data_helpers.js (Table, DataManager), character_manager.js
+// (CharacterManager), and campaign_and_vow.js (VowManager) being loaded first.
 
 class StoryTeller {
-  constructor(dataManager, characterManager, vowManager) {
-    // TODO (open question, not a decision): rulesManager/worldManager are
-    // deliberately NOT taken here. Per the relational data model - save_file
-    // is a flat list of entity IDs, active_story only fully hydrates the
-    // specific referenced entities when a story is opened - StoryTeller may
-    // never need *live* ruleset/world access, only a one-time read at
-    // openStory() time (possibly via dataManager.database directly, or via
-    // rulesManager/worldManager passed into openStory() itself rather than
-    // held as a constructor dependency). Confirm before wiring into
-    // IronswornApp.
+  constructor(dataManager) {
     this.dataManager = dataManager;
-    this.characterManager = characterManager;
-    this.vowManager = vowManager;
+
+    // Constructed internally rather than passed in - IronswornApp's
+    // constructor now only makes DataManager + StoryTeller, so StoryTeller
+    // owns its own CharacterManager/VowManager instances. No CampaignManager
+    // involved (VowManager's campaignManager param is left null).
+    this.characterManager = new CharacterManager(dataManager);
+    this.vowManager = new VowManager(dataManager, null, this.characterManager);
+
+    // TODO (open question, not a decision): no RulesetManager/WorldManager
+    // here either - they're no longer constructed anywhere in the app. Per
+    // the relational data model (save_file is a flat list of entity IDs;
+    // active_story only fully hydrates the specific referenced entities when
+    // a story is opened), StoryTeller likely never needs *live* ruleset/world
+    // access - only a one-time read of dataManager.data at openStory() time.
+    // Flagging in case that assumption is wrong.
 
     // Flat dict of story manifests - same shape class as CampaignManager's
     // this.campaigns / RulesetManager's this.rulesets (plain top-level
@@ -37,7 +44,7 @@ class StoryTeller {
 
     // The currently-opened story's hydrated data - only the entities actually
     // referenced by the open story's *Ids arrays, copied out of
-    // dataManager.database.data at openStory() time. Never a live view into
+    // dataManager.data at openStory() time. Never a live view into
     // the full database - this is the one place that distinction matters.
     // TODO: exact shape TBD; outline calls this "active_story".
     this.activeStory = null;
@@ -50,7 +57,7 @@ class StoryTeller {
     // and a getter of the same name. Flagging this naming collision rather
     // than silently picking one - let me know if you want it resolved
     // differently.
-    this.narrationsTable = new Table(() => this.dataManager.database.data, 'narrations', {
+    this.narrationsTable = new Table(() => this.dataManager.data, 'narrations', {
       label: 'Narration', defaultName: 'New Narration',
       // TODO: shape per outline comment - "new object type with id,
       // created_at, type, text". validFields/applyField not decided yet.
@@ -61,7 +68,7 @@ class StoryTeller {
       })
     });
 
-    this.eventsTable = new Table(() => this.dataManager.database.data, 'events', {
+    this.eventsTable = new Table(() => this.dataManager.data, 'events', {
       label: 'Event', defaultName: 'New Event',
       // TODO: event shape is much less defined in the outline than narration
       // - logEvent(data) suggests a flexible passthrough (move made, dice
@@ -86,7 +93,7 @@ class StoryTeller {
   openStory(idOrName) {
     // TODO: loads a story's save_file (the flat *Ids arrays) and hydrates
     // this.activeStory with the FULL entity data for only those referenced
-    // IDs, read out of dataManager.database.data - not a live reference. This
+    // IDs, read out of dataManager.data - not a live reference. This
     // is the one place StoryTeller reads from the database at all.
   }
 

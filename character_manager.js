@@ -1,13 +1,12 @@
 // Character manager: character sheets, stats, meters, debilities, XP.
-// Depends on data_helpers.js (Table, Database) being loaded first.
+// Depends on data_helpers.js (Table, DataManager) being loaded first.
 
 class CharacterManager {
-  constructor(storageAdapter, database, campaignManager = null) {
-    this.storage = storageAdapter;
-    this.database = database;
+  constructor(dataManager, campaignManager = null) {
+    this.dataManager = dataManager;
     this.campaignManager = campaignManager;
 
-    this.characters = new Table(() => this.database.data, 'characters', {
+    this.characters = new Table(() => this.dataManager.data, 'characters', {
       label: 'Character', defaultName: 'Custom Character',
       buildDefaults: (data) => ({
         description: data.description || '',
@@ -110,7 +109,7 @@ class CharacterManager {
 
   createCharacter(data, campaignIdOrName = null) {
     const newCharacter = this.characters.create(data);
-    this.database.persist();
+    this.dataManager.persist();
 
     console.log(`✨ Created Character [%c${newCharacter._id}%c] "${newCharacter.name}" in storage`, 'color: #10b981;', '');
 
@@ -124,12 +123,12 @@ class CharacterManager {
   deleteCharacter(characterId) {
     const character = this.characters.softDelete(characterId);
     if (!character) return null;
-    this.database.persist();
+    this.dataManager.persist();
     return character;
   }
 
   updateCharacter(characterId, field, value) {
-    const character = this.database.data.characters?.[characterId];
+    const character = this.dataManager.data.characters?.[characterId];
     if (!character) {
       console.error(`❌ Character "${characterId}" not found.`);
       return null;
@@ -151,13 +150,13 @@ class CharacterManager {
       character.description = String(value || '');
     }
 
-    this.database.persist();
+    this.dataManager.persist();
     console.log(`📝 Updated "%c${field}%c" on Character [%c${characterId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
     return this.getCharacter(characterId);
   }
 
   updateStat(characterId, statName, newValue) {
-    const character = this.database.data.characters?.[characterId];
+    const character = this.dataManager.data.characters?.[characterId];
     if (!character) {
       console.error(`❌ Character "${characterId}" not found.`);
       return null;
@@ -177,13 +176,13 @@ class CharacterManager {
     }
 
     character.stats[cleanStat] = numVal;
-    this.database.persist();
+    this.dataManager.persist();
     console.log(`📊 Updated stat "%c${cleanStat}%c" to %c${numVal}%c on Character [%c${characterId}%c]`, 'color: #38bdf8;', '', 'color: #10b981; font-weight: bold;', '', 'color: #10b981;', '');
     return this.getCharacter(characterId);
   }
 
   setMeter(characterId, meterName, value) {
-    const character = this.database.data.characters?.[characterId];
+    const character = this.dataManager.data.characters?.[characterId];
     if (!character) {
       console.error(`❌ Character "${characterId}" not found.`);
       return null;
@@ -201,68 +200,68 @@ class CharacterManager {
     const clamped = Math.max(min, Math.min(max, Number(value) || 0));
 
     meter.current = clamped;
-    this.database.persist();
+    this.dataManager.persist();
     console.log(`🔋 Meter "%c${cleanMeter}%c" set to %c${clamped}%c (${clamped}/${max}) on Character [%c${characterId}%c]`, 'color: #38bdf8;', '', 'color: #10b981; font-weight: bold;', '', 'color: #10b981;', '');
     return this.getCharacter(characterId);
   }
 
   increaseHealth(characterId, amount = 1) {
-    const char = this.database.data.characters?.[characterId];
+    const char = this.dataManager.data.characters?.[characterId];
     if (!char) return null;
     return this.setMeter(characterId, 'health', (char.meters.health.current || 0) + Number(amount));
   }
 
   decreaseHealth(characterId, amount = 1) {
-    const char = this.database.data.characters?.[characterId];
+    const char = this.dataManager.data.characters?.[characterId];
     if (!char) return null;
     return this.setMeter(characterId, 'health', (char.meters.health.current || 0) - Number(amount));
   }
 
   increaseSpirit(characterId, amount = 1) {
-    const char = this.database.data.characters?.[characterId];
+    const char = this.dataManager.data.characters?.[characterId];
     if (!char) return null;
     return this.setMeter(characterId, 'spirit', (char.meters.spirit.current || 0) + Number(amount));
   }
 
   decreaseSpirit(characterId, amount = 1) {
-    const char = this.database.data.characters?.[characterId];
+    const char = this.dataManager.data.characters?.[characterId];
     if (!char) return null;
     return this.setMeter(characterId, 'spirit', (char.meters.spirit.current || 0) - Number(amount));
   }
 
   increaseSupply(characterId, amount = 1) {
-    const char = this.database.data.characters?.[characterId];
+    const char = this.dataManager.data.characters?.[characterId];
     if (!char) return null;
     return this.setMeter(characterId, 'supply', (char.meters.supply.current || 0) + Number(amount));
   }
 
   decreaseSupply(characterId, amount = 1) {
-    const char = this.database.data.characters?.[characterId];
+    const char = this.dataManager.data.characters?.[characterId];
     if (!char) return null;
     return this.setMeter(characterId, 'supply', (char.meters.supply.current || 0) - Number(amount));
   }
 
   increaseMomentum(characterId, amount = 1) {
-    const char = this.database.data.characters?.[characterId];
+    const char = this.dataManager.data.characters?.[characterId];
     if (!char) return null;
     return this.setMeter(characterId, 'momentum', (char.meters.momentum.current || 0) + Number(amount));
   }
 
   decreaseMomentum(characterId, amount = 1) {
-    const char = this.database.data.characters?.[characterId];
+    const char = this.dataManager.data.characters?.[characterId];
     if (!char) return null;
     return this.setMeter(characterId, 'momentum', (char.meters.momentum.current || 0) - Number(amount));
   }
 
   resetMomentum(characterId) {
-    const char = this.database.data.characters?.[characterId];
+    const char = this.dataManager.data.characters?.[characterId];
     if (!char) return null;
     const resetVal = char.meters.momentum.reset ?? 2;
     return this.setMeter(characterId, 'momentum', resetVal);
   }
 
   applyDebility(characterId, debilityName) {
-    const character = this.database.data.characters?.[characterId];
+    const character = this.dataManager.data.characters?.[characterId];
     if (!character) {
       console.error(`❌ Character "${characterId}" not found.`);
       return null;
@@ -277,13 +276,13 @@ class CharacterManager {
     }
 
     character.debilities[cleanDebility] = true;
-    this.database.persist();
+    this.dataManager.persist();
     console.log(`⚠️ Applied debility "%c${cleanDebility}%c" to Character [%c${characterId}%c]`, 'color: #ef4444; font-weight: bold;', '', 'color: #10b981;', '');
     return this.getCharacter(characterId);
   }
 
   removeDebility(characterId, debilityName) {
-    const character = this.database.data.characters?.[characterId];
+    const character = this.dataManager.data.characters?.[characterId];
     if (!character) {
       console.error(`❌ Character "${characterId}" not found.`);
       return null;
@@ -298,13 +297,13 @@ class CharacterManager {
     }
 
     character.debilities[cleanDebility] = false;
-    this.database.persist();
+    this.dataManager.persist();
     console.log(`✨ Cleared debility "%c${cleanDebility}%c" from Character [%c${characterId}%c]`, 'color: #10b981; font-weight: bold;', '', 'color: #10b981;', '');
     return this.getCharacter(characterId);
   }
 
   addExperience(characterId, amount = 1) {
-    const character = this.database.data.characters?.[characterId];
+    const character = this.dataManager.data.characters?.[characterId];
     if (!character) {
       console.error(`❌ Character "${characterId}" not found.`);
       return null;
@@ -312,13 +311,13 @@ class CharacterManager {
 
     const qty = Math.max(0, Number(amount) || 0);
     character.experience.earned = (character.experience.earned || 0) + qty;
-    this.database.persist();
+    this.dataManager.persist();
     console.log(`⭐ Added %c${qty}%c XP earned (Total Earned: ${character.experience.earned}) to Character [%c${characterId}%c]`, 'color: #f59e0b; font-weight: bold;', '', 'color: #10b981;', '');
     return this.getCharacter(characterId);
   }
 
   spendExperience(characterId, amount = 1) {
-    const character = this.database.data.characters?.[characterId];
+    const character = this.dataManager.data.characters?.[characterId];
     if (!character) {
       console.error(`❌ Character "${characterId}" not found.`);
       return null;
@@ -334,7 +333,7 @@ class CharacterManager {
     }
 
     character.experience.spent = currentSpent + qty;
-    this.database.persist();
+    this.dataManager.persist();
     console.log(`🌟 Spent %c${qty}%c XP (Total Spent: ${character.experience.spent}/${earned}) on Character [%c${characterId}%c]`, 'color: #38bdf8; font-weight: bold;', '', 'color: #10b981;', '');
     return this.getCharacter(characterId);
   }

@@ -478,13 +478,12 @@ class CampaignManager {
 }
 
 class VowManager {
-  constructor(storageAdapter, database, campaignManager = null, characterManager = null) {
-    this.storage = storageAdapter;
-    this.database = database;
+  constructor(dataManager, campaignManager = null, characterManager = null) {
+    this.dataManager = dataManager;
     this.campaignManager = campaignManager;
     this.characterManager = characterManager;
 
-    this.vows = new Table(() => this.database.data, 'vows', {
+    this.vows = new Table(() => this.dataManager.data, 'vows', {
       label: 'Vow', defaultName: 'New Vow',
       buildDefaults: (data) => {
         const validRanks = ['troublesome', 'dangerous', 'formidable', 'extreme', 'epic'];
@@ -586,14 +585,14 @@ class VowManager {
     }
 
     const newVow = this.vows.create({ ...vowData, campaignId: campaignId || null, characterIds: initialPlayers });
-    this.database.persist();
+    this.dataManager.persist();
 
     console.log(`✨ Swore Vow [%c${newVow._id}%c] "${newVow.name}" (Rank: ${newVow.rank}, Players: ${newVow.characterIds.length})`, 'color: #8b5cf6; font-weight: bold;', '');
     return this.getVow(newVow._id);
   }
 
   updateVow(vowId, field, value) {
-    const vow = this.database.data.vows?.[vowId];
+    const vow = this.dataManager.data.vows?.[vowId];
     if (!vow) {
       console.error(`❌ Vow "${vowId}" not found.`);
       return null;
@@ -617,13 +616,13 @@ class VowManager {
       vow[field] = String(value || '');
     }
 
-    this.database.persist();
+    this.dataManager.persist();
     console.log(`📝 Updated "%c${field}%c" to "${value}" on Vow [%c${vowId}%c]`, 'color: #38bdf8;', '', 'color: #8b5cf6;', '');
     return this.getVow(vowId);
   }
 
   markProgress(vowId, steps = 1) {
-    const vow = this.database.data.vows?.[vowId];
+    const vow = this.dataManager.data.vows?.[vowId];
     if (!vow) {
       console.error(`❌ Vow "${vowId}" not found.`);
       return null;
@@ -642,7 +641,7 @@ class VowManager {
     const newTicks = Math.min(40, (vow.ticks || 0) + addedTicks);
 
     vow.ticks = newTicks;
-    this.database.persist();
+    this.dataManager.persist();
 
     const boxes = Math.floor(newTicks / 4);
     console.log(`⚔️ Marked progress on Vow [%c${vowId}%c]: +${addedTicks} ticks -> ${newTicks}/40 ticks (${boxes}/10 boxes)`, 'color: #10b981; font-weight: bold;', '');
@@ -650,7 +649,7 @@ class VowManager {
   }
 
   setTicks(vowId, amount) {
-    const vow = this.database.data.vows?.[vowId];
+    const vow = this.dataManager.data.vows?.[vowId];
     if (!vow) {
       console.error(`❌ Vow "${vowId}" not found.`);
       return null;
@@ -658,14 +657,14 @@ class VowManager {
 
     const clamped = Math.max(0, Math.min(40, Number(amount) || 0));
     vow.ticks = clamped;
-    this.database.persist();
+    this.dataManager.persist();
 
     console.log(`🔋 Set Vow [%c${vowId}%c] progress to ${clamped}/40 ticks (${Math.floor(clamped / 4)}/10 boxes)`, 'color: #38bdf8;', '');
     return this.getVow(vowId);
   }
 
   fulfillVow(vowId) {
-    const vow = this.database.data.vows?.[vowId];
+    const vow = this.dataManager.data.vows?.[vowId];
     if (!vow) {
       console.error(`❌ Vow "${vowId}" not found.`);
       return null;
@@ -673,14 +672,14 @@ class VowManager {
 
     vow.status = 'fulfilled';
     vow.fulfilledAt = new Date().toISOString();
-    this.database.persist();
+    this.dataManager.persist();
 
     console.log(`🏆 Vow [%c${vowId}%c] FULFILLED! Sworn oath satisfied.`, 'color: #f59e0b; font-weight: bold;', '');
     return this.getVow(vowId);
   }
 
   forsakeVow(vowId) {
-    const vow = this.database.data.vows?.[vowId];
+    const vow = this.dataManager.data.vows?.[vowId];
     if (!vow) {
       console.error(`❌ Vow "${vowId}" not found.`);
       return null;
@@ -688,14 +687,14 @@ class VowManager {
 
     vow.status = 'forsaken';
     vow.forsakenAt = new Date().toISOString();
-    this.database.persist();
+    this.dataManager.persist();
 
     console.log(`💀 Vow [%c${vowId}%c] FORSAKEN! Pay the Price.`, 'color: #ef4444; font-weight: bold;', '');
     return this.getVow(vowId);
   }
 
   addPlayer(vowId, characterIdOrName) {
-    const vow = this.database.data.vows?.[vowId];
+    const vow = this.dataManager.data.vows?.[vowId];
     if (!vow) {
       console.error(`❌ Vow "${vowId}" not found.`);
       return null;
@@ -714,7 +713,7 @@ class VowManager {
     }
 
     vow.characterIds.push(charId);
-    this.database.persist();
+    this.dataManager.persist();
 
     console.log(`👤 Linked Player [%c${charId}%c] to Vow "%c${vow.name}%c"`, 'color: #10b981;', '', 'color: #8b5cf6;', '');
     return this.getVow(vowId);
@@ -725,7 +724,7 @@ class VowManager {
   }
 
   removePlayer(vowId, characterIdOrName) {
-    const vow = this.database.data.vows?.[vowId];
+    const vow = this.dataManager.data.vows?.[vowId];
     if (!vow) {
       console.error(`❌ Vow "${vowId}" not found.`);
       return null;
@@ -743,14 +742,14 @@ class VowManager {
     }
 
     vow.characterIds = vow.characterIds.filter(id => id !== charId);
-    this.database.persist();
+    this.dataManager.persist();
 
     console.log(`👤 Unlinked Player [%c${charId}%c] from Vow "%c${vow.name}%c"`, 'color: #ef4444;', '', 'color: #8b5cf6;', '');
     return this.getVow(vowId);
   }
 
   deleteVow(vowId) {
-    const vow = this.database.data.vows?.[vowId];
+    const vow = this.dataManager.data.vows?.[vowId];
     if (!vow) {
       console.error(`❌ Vow "${vowId}" not found.`);
       return null;
@@ -760,7 +759,7 @@ class VowManager {
     vow.deletedAt = new Date().toISOString();
     vow.deletedBy = "admin";
 
-    this.database.persist();
+    this.dataManager.persist();
     console.log(`🗑️ Soft deleted Vow [%c${vowId}%c]`, 'color: #ef4444;', '');
     return vow;
   }

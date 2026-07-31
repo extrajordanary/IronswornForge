@@ -474,12 +474,73 @@ class FileSystemAdapter {
   }
 }
 
-// Bundles StorageAdapter + Database into one handle, so classes that only
-// need "the data layer" (e.g. StoryTeller) take a single dependency instead
-// of wiring up storage and database separately themselves.
+// The only interface other controllers (CharacterManager, VowManager,
+// StoryTeller, IronswornApp) should use to load or save data - to
+// LocalStorage or to a file - or access the database. StorageAdapter,
+// Database, and FileSystemAdapter are still separate classes internally,
+// but nothing outside this class should reach into dataManager.storage,
+// dataManager.database, or dataManager.fs directly - go through the
+// methods below instead.
 class DataManager {
   constructor(storageKey) {
     this.storage = new StorageAdapter(storageKey);
     this.database = new Database(this.storage);
+    this.fs = new FileSystemAdapter();
+    this.activeFileHandle = null;
+  }
+
+  get data() {
+    return this.database.data;
+  }
+
+  async init() {
+    return await this.database.init();
+  }
+
+  replace(newData) {
+    this.database.replace(newData);
+  }
+
+  persist() {
+    this.database.persist();
+  }
+
+  clear() {
+    this.storage.clear();
+  }
+
+  async saveToFile() {
+    const data = this.data;
+    if (!data) {
+      console.error(`❌ No database data found to save.`);
+      return null;
+    }
+
+    const dbDump = {
+      version: '11.0.0',
+      exportedAt: new Date().toISOString(),
+      database: data
+      // TODO: once StoryTeller actually persists stories/narrations/events,
+      // include those here too.
+    };
+
+    this.activeFileHandle = await this.fs.saveToFile(dbDump, this.activeFileHandle);
+    return { dbDump, fileHandle: this.activeFileHandle };
+  }
+
+  async loadFromFile() {
+    const result = await this.fs.loadFromFile();
+    if (!result) return null;
+
+    const { payload, fileHandle } = result;
+
+    if (payload.database) this.replace(payload.database);
+    this.persist();
+
+    this.activeFileHandle = fileHandle;
+
+    console.log(`📂 DB restore complete!`);
+    console.log(`💡 Type %capp.help()%c to view available options.`, 'color: #3b82f6; font-weight: bold;', '');
+    return { payload, fileHandle };
   }
 }

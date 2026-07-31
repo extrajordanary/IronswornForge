@@ -1,40 +1,25 @@
-// App entry point: IronswornApp wires up Database and all managers, plus
-// the bootstrap. Depends on data_helpers.js, rules_and_world.js,
-// character_manager.js, and campaign_and_vow.js being loaded first.
+// App entry point: IronswornApp wires up DataManager + StoryTeller (the
+// primary controller), plus the bootstrap. RulesetManager/WorldManager/
+// CampaignManager are no longer constructed here - StoryTeller doesn't rely
+// on them. Depends on data_helpers.js, character_manager.js, and
+// campaign_and_vow.js (for VowManager, via StoryTeller) being loaded first.
 
 class IronswornApp {
   constructor() {
-    this.storage = new StorageAdapter();
-    this.database = new Database(this.storage);
-    this.rules = new RulesetManager(this.storage, this.database);
-    this.world = new WorldManager(this.storage, this.database);
-    this.characters = new CharacterManager(this.storage, this.database);
-    this.campaigns = new CampaignManager(this.storage, this.rules, this.world, this.characters, this.database);
-    this.characters.setCampaignManager(this.campaigns);
-    this.vows = new VowManager(this.storage, this.database, this.campaigns, this.characters);
-    this.fs = new FileSystemAdapter();
-    this.activeFileHandle = null;
+    this.dataManager = new DataManager('ironsworn_engine_data_v2');
+    this.storyteller = new StoryTeller(this.dataManager);
   }
 
   async init() {
-    const result = await this.database.init();
-    if (result) {
-      this.rules.init(result.ruleset);
-      if (result.worldSetting) {
-        this.world.init(result.worldSetting);
-      }
-    }
+    await this.dataManager.init();
     console.log('%c🚀 Ironsworn Data Engine Initialized Successfully!', 'color: #10b981; font-weight: bold; font-size: 14px;');
     this.help();
   }
 
   help() {
     console.group('%c Ironsworn Core Engine Root Help', 'color: #38bdf8; font-weight: bold; font-size: 14px;');
-    console.log('%capp.rules.help()', 'color: #3b82f6; font-weight: bold;', '- Rulesets, Moves, Assets, Oracles API');
-    console.log('%capp.world.help()', 'color: #ec4899; font-weight: bold;', '- World Settings, Truths, Regions, Places, Creatures API');
-    console.log('%capp.characters.help()', 'color: #06b6d4; font-weight: bold;', '- Character Sheets, Stats, Meters, XP API');
-    console.log('%capp.campaigns.help()', 'color: #f59e0b; font-weight: bold;', '- Campaigns, Content Resolution, Truth Selection & Character Linking API');
-    console.log('%capp.vows.help()', 'color: #8b5cf6; font-weight: bold;', '- Vows, Ranks, Progress, and Player-linking API');
+    console.log('%capp.storyteller', 'color: #8b5cf6; font-weight: bold;', '- Primary controller: stories, narration, moves, characters, vows (see app.listAllMethods())');
+    console.log('%capp.dataManager', 'color: #38bdf8; font-weight: bold;', '- The only interface to load/save/persist data (moves, assets, oracles, truths, regions, creatures, characters, vows, narrations, events)');
     console.log('%capp.clearAllData()', 'color: #ef4444; font-weight: bold;', '- Reset all LocalStorage data');
     console.log('%capp.save()', 'color: #10b981; font-weight: bold;', '- Save FULL database snapshot to disk (.json)');
     console.log('%capp.load()', 'color: #10b981; font-weight: bold;', '- Open file picker to restore FULL DB snapshot from disk');
@@ -62,14 +47,10 @@ class IronswornApp {
 
     const modules = [
       { name: 'app (IronswornApp)', ref: this },
-      { name: 'app.database (Database)', ref: this.database },
-      { name: 'app.rules (RulesetManager)', ref: this.rules },
-      { name: 'app.world (WorldManager)', ref: this.world },
-      { name: 'app.characters (CharacterManager)', ref: this.characters },
-      { name: 'app.campaigns (CampaignManager)', ref: this.campaigns },
-      { name: 'app.vows (VowManager)', ref: this.vows },
-      { name: 'app.fs (FileSystemAdapter)', ref: this.fs },
-      { name: 'app.storage (StorageAdapter)', ref: this.storage }
+      { name: 'app.dataManager (DataManager)', ref: this.dataManager },
+      { name: 'app.storyteller (StoryTeller)', ref: this.storyteller },
+      { name: 'app.storyteller.characterManager (CharacterManager)', ref: this.storyteller?.characterManager },
+      { name: 'app.storyteller.vowManager (VowManager)', ref: this.storyteller?.vowManager }
     ];
 
     console.group('%c 🗺️ App Nested Methods Directory', 'color: #8b5cf6; font-weight: bold; font-size: 14px;');
@@ -94,52 +75,17 @@ class IronswornApp {
   }
 
   clearAllData() {
-    this.storage.clear();
+    this.dataManager.clear();
     console.log('%c🗑️ Cleared all stored data. Reloading page...', 'color: #ef4444; font-weight: bold;');
     location.reload();
   }
 
   async save() {
-    const fullData = this.storage.load();
-    if (!fullData || !fullData.database) {
-      console.error(`❌ No database data found in storage to save.`);
-      return null;
-    }
-
-    const dbDump = {
-      version: '11.0.0',
-      exportedAt: new Date().toISOString(),
-      database: fullData.database,
-      rulesets: fullData.rulesets,
-      worldSettings: fullData.worldSettings,
-      campaigns: fullData.campaigns
-    };
-
-    this.activeFileHandle = await this.fs.saveToFile(dbDump, this.activeFileHandle);
-    return { dbDump, fileHandle: this.activeFileHandle };
+    return await this.dataManager.saveToFile();
   }
 
   async load() {
-    const result = await this.fs.loadFromFile();
-    if (!result) return null;
-
-    const { payload, fileHandle } = result;
-
-    if (payload.database) this.database.replace(payload.database);
-    if (payload.rulesets) this.rules.rulesets = payload.rulesets;
-    if (payload.worldSettings) this.world.worldSettings = payload.worldSettings;
-    if (payload.campaigns) this.campaigns.campaigns = payload.campaigns;
-
-    this.database.persist();
-    this.rules.persist();
-    this.world.persist();
-    this.campaigns.persist();
-
-    this.activeFileHandle = fileHandle;
-
-    console.log(`📂 DB restore complete!`);
-    console.log(`💡 Type %capp.help()%c to view available options.`, 'color: #3b82f6; font-weight: bold;', '');
-    return { payload, fileHandle };
+    return await this.dataManager.loadFromFile();
   }
 }
 
