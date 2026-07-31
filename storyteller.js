@@ -11,38 +11,38 @@
 // the original outline (camelCased) - not placeholders, don't rename them
 // without saying so first.
 //
-// Depends on data_helpers.js (Table, DataManager), character_manager.js
+// Depends on data_helpers.js (Table, LoreKeeper), character_manager.js
 // (CharacterManager), and campaign_and_vow.js (VowManager) being loaded first.
 
 class StoryTeller {
-  constructor(dataManager) {
-    this.dataManager = dataManager;
+  constructor(loreKeeper) {
+    this.loreKeeper = loreKeeper;
 
     // Constructed internally rather than passed in - IronswornApp's
-    // constructor now only makes DataManager + StoryTeller, so StoryTeller
+    // constructor now only makes LoreKeeper + StoryTeller, so StoryTeller
     // owns its own CharacterManager/VowManager instances. No CampaignManager
     // involved (VowManager's campaignManager param is left null).
-    this.characterManager = new CharacterManager(dataManager);
-    this.vowManager = new VowManager(dataManager, null, this.characterManager);
+    this.characterManager = new CharacterManager(loreKeeper);
+    this.vowManager = new VowManager(loreKeeper, null, this.characterManager);
 
     // TODO (open question, not a decision): no RulesetManager/WorldManager
     // here either - they're no longer constructed anywhere in the app. Per
     // the relational data model (save_file is a flat list of entity IDs;
     // active_story only fully hydrates the specific referenced entities when
     // a story is opened), StoryTeller likely never needs *live* ruleset/world
-    // access - only a one-time read of dataManager.data at openStory() time.
+    // access - only a one-time read of loreKeeper.data at openStory() time.
     // Flagging in case that assumption is wrong.
 
 
 
     // The currently-opened story's hydrated data - only the entities actually
     // referenced by the open story's *Ids arrays, copied out of
-    // dataManager.data at openStory() time. Never a live view into
+    // loreKeeper.data at openStory() time. Never a live view into
     // the full database - this is the one place that distinction matters.
     // TODO: exact shape TBD; outline calls this "active_story".
     this.activeStory = null;
 
-    // Table instances and shape live on DataManager - this just reads/writes
+    // Table instances and shape live on LoreKeeper - this just reads/writes
     // through them, doesn't define or construct them. NOTE: named *Table
     // here, not this.narrations/this.events - the outline also wants
     // "narrations"/"events" as quick-access getters proxying the open story
@@ -50,8 +50,8 @@ class StoryTeller {
     // and a getter of the same name. Flagging this naming collision rather
     // than silently picking one - let me know if you want it resolved
     // differently.
-    this.narrationsTable = this.dataManager.tables.narrations;
-    this.eventsTable = this.dataManager.tables.events;
+    this.narrationsTable = this.loreKeeper.tables.narrations;
+    this.eventsTable = this.loreKeeper.tables.events;
   }
 
   // --- Story lifecycle ---
@@ -84,7 +84,7 @@ class StoryTeller {
     // TODO: looks up a story (by id or name - shape TBD, no this.stories dict
     // right now, single active story only) and assigns it directly to
     // this.activeStory. No hydration/copying - the getters below resolve
-    // content live from dataManager.data each time they're read, so this
+    // content live from loreKeeper.data each time they're read, so this
     // never goes stale after e.g. makeMove() changes something.
   }
 
@@ -129,64 +129,64 @@ class StoryTeller {
 
   get moves() {
     if (!this.activeStory) return null;
-    return this.dataManager.getData('moves', this.activeStory.moveIds);
+    return this.loreKeeper.getData('moves', this.activeStory.moveIds);
   }
 
   get assets() {
     if (!this.activeStory) return null;
-    return this.dataManager.getData('assets', this.activeStory.assetIds);
+    return this.loreKeeper.getData('assets', this.activeStory.assetIds);
   }
 
   get oracles() {
     if (!this.activeStory) return null;
-    return this.dataManager.getData('oracles', this.activeStory.oracleIds);
+    return this.loreKeeper.getData('oracles', this.activeStory.oracleIds);
   }
 
   get truths() {
     // TODO: exact shape not decided - per todo.md, each entry should also
     // carry whether it's in activeTruthIds, not just which truths are active.
     if (!this.activeStory) return null;
-    return this.dataManager.getData('truths', this.activeStory.truthIds);
+    return this.loreKeeper.getData('truths', this.activeStory.truthIds);
   }
 
   get regions() {
     if (!this.activeStory) return null;
-    return this.dataManager.getData('regions', this.activeStory.regionIds);
+    return this.loreKeeper.getData('regions', this.activeStory.regionIds);
   }
 
   get activeTruths() {
     if (!this.activeStory) return null;
-    return this.dataManager.getData('truths', this.activeStory.activeTruthIds);
+    return this.loreKeeper.getData('truths', this.activeStory.activeTruthIds);
   }
 
   get creatures() {
     if (!this.activeStory) return null;
-    return this.dataManager.getData('creatures', this.activeStory.creatureIds);
+    return this.loreKeeper.getData('creatures', this.activeStory.creatureIds);
   }
 
   get places() {
     if (!this.activeStory) return null;
-    return this.dataManager.getData('places', this.activeStory.placeIds);
+    return this.loreKeeper.getData('places', this.activeStory.placeIds);
   }
 
   get vows() {
     // Read-only view, scoped to this story - actual vow mutation still goes
     // through this.vowManager (e.g. from makeMove), never reimplemented here.
     if (!this.activeStory) return null;
-    return this.dataManager.getData('vows', this.activeStory.vowIds);
+    return this.loreKeeper.getData('vows', this.activeStory.vowIds);
   }
 
   get narrations() {
     // narrations/events are per-story, not globally shared like moves/assets/
-    // etc., but they still live in dataManager.data (via narrationsTable/
+    // etc., but they still live in loreKeeper.data (via narrationsTable/
     // eventsTable), so the same getData() used everywhere else applies.
     if (!this.activeStory) return null;
-    return this.dataManager.getData('narrations', this.activeStory.narrationIds);
+    return this.loreKeeper.getData('narrations', this.activeStory.narrationIds);
   }
 
   get events() {
     if (!this.activeStory) return null;
-    return this.dataManager.getData('events', this.activeStory.eventIds);
+    return this.loreKeeper.getData('events', this.activeStory.eventIds);
   }
 
   // --- Moves ---

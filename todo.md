@@ -3,7 +3,8 @@
 - [ ] update core loader to include regions
 - [ ] update core loader to pull more data for cards with game logic
 - [ ] review methods exposed on each class
-- [ ] 
+- [ ] The Iron Enchiridion
+- [ ] Chronicles of X [ Story Name / Player Name ]
 
 /*
 storyteller class (aka story manager)

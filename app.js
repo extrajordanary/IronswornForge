@@ -1,4 +1,4 @@
-// App entry point: IronswornApp wires up DataManager + StoryTeller (the
+// App entry point: IronswornApp wires up LoreKeeper + StoryTeller (the
 // primary controller), plus the bootstrap. RulesetManager/WorldManager/
 // CampaignManager are no longer constructed here - StoryTeller doesn't rely
 // on them. Depends on data_helpers.js, character_manager.js, and
@@ -6,12 +6,12 @@
 
 class IronswornApp {
   constructor() {
-    this.dataManager = new DataManager('ironsworn_engine_data_v2');
-    this.storyteller = new StoryTeller(this.dataManager);
+    this.loreKeeper = new LoreKeeper('ironsworn_engine_data_v2');
+    this.storyteller = new StoryTeller(this.loreKeeper);
   }
 
   async init() {
-    await this.dataManager.init();
+    await this.loreKeeper.init();
     console.log('%c🚀 Ironsworn Data Engine Initialized Successfully!', 'color: #10b981; font-weight: bold; font-size: 14px;');
     this.help();
   }
@@ -19,7 +19,7 @@ class IronswornApp {
   help() {
     console.group('%c Ironsworn Core Engine Root Help', 'color: #38bdf8; font-weight: bold; font-size: 14px;');
     console.log('%capp.storyteller', 'color: #8b5cf6; font-weight: bold;', '- Primary controller: stories, narration, moves, characters, vows (see app.listAllMethods())');
-    console.log('%capp.dataManager', 'color: #38bdf8; font-weight: bold;', '- The only interface to load/save/persist data (moves, assets, oracles, truths, regions, creatures, characters, vows, narrations, events)');
+    console.log('%capp.loreKeeper', 'color: #38bdf8; font-weight: bold;', '- The only interface to load/save/persist data (moves, assets, oracles, truths, regions, creatures, characters, vows, narrations, events)');
     console.log('%capp.clearAllData()', 'color: #ef4444; font-weight: bold;', '- Reset all LocalStorage data');
     console.log('%capp.save()', 'color: #10b981; font-weight: bold;', '- Save FULL database snapshot to disk (.json)');
     console.log('%capp.load()', 'color: #10b981; font-weight: bold;', '- Open file picker to restore FULL DB snapshot from disk');
@@ -45,7 +45,7 @@ class IronswornApp {
       }).sort();
     };
 
-    // Only the public interface - app and app.storyteller. dataManager and
+    // Only the public interface - app and app.storyteller. loreKeeper and
     // storyteller's internal managers (characterManager/vowManager) are
     // implementation details, not exposed here for now.
     const modules = [
@@ -75,17 +75,17 @@ class IronswornApp {
   }
 
   clearAllData() {
-    this.dataManager.clear();
+    this.loreKeeper.clear();
     console.log('%c🗑️ Cleared all stored data. Reloading page...', 'color: #ef4444; font-weight: bold;');
     location.reload();
   }
 
   async save() {
-    return await this.dataManager.saveToFile();
+    return await this.loreKeeper.saveToFile();
   }
 
   async load() {
-    return await this.dataManager.loadFromFile();
+    return await this.loreKeeper.loadFromFile();
   }
 }
 
