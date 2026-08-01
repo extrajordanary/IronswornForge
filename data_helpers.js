@@ -171,21 +171,29 @@ class Database {
   // (see this.tables below).
   static DATASWORN_BUCKETS = ['moves', 'assets', 'oracles', 'truths', 'regions'];
 
+  // `idPrefix` is the Datasworn id namespace root each source's entities are
+  // stored under (e.g. "ironsworn/moves/..."), used to filter this.data
+  // buckets down to just one source's entries (see StoryTeller.newStory()).
+  // Only 'ironsworn-classic' has been confirmed against real fetched ids;
+  // 'starforged'/'sundered-isles' are best-guess and unverified.
   static RULESET_SOURCES = {
     'ironsworn-classic': {
       id: 'ironsworn-classic',
       name: 'Ironsworn Classic',
-      url: 'https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json'
+      url: 'https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json',
+      idPrefix: 'ironsworn/'
     },
     'starforged': {
       id: 'starforged',
       name: 'Starforged',
-      url: 'https://cdn.jsdelivr.net/npm/@datasworn/starforged/json/starforged.json'
+      url: 'https://cdn.jsdelivr.net/npm/@datasworn/starforged/json/starforged.json',
+      idPrefix: 'starforged/'
     },
     'sundered-isles': {
       id: 'sundered-isles',
       name: 'Sundered Isles',
-      url: 'https://cdn.jsdelivr.net/npm/@datasworn/sundered-isles/json/sundered_isles.json'
+      url: 'https://cdn.jsdelivr.net/npm/@datasworn/sundered-isles/json/sundered_isles.json',
+      idPrefix: 'sundered_isles/'
     }
   };
 
@@ -467,25 +475,34 @@ class Database {
 
       // Flat/relational storage for stories - name/teaser plus *Ids[] arrays
       // pointing into the other collections, never nested/hydrated data.
-      // Matches StoryTeller.activeStory's shape (see storyteller.js);
-      // newStory()/openStory()/saveStory() are still TODO stubs, this just
-      // gives them a real place to read/write once implemented.
+      // Matches StoryTeller.activeStory's shape (see storyteller.js).
+      // A fresh story (StoryTeller.newStory() -> tables.stories.create())
+      // seeds move/asset/oracle/truth/region ids from 'ironsworn-classic'
+      // only (via idPrefix, not every loaded ruleset or custom entry) unless
+      // the caller explicitly passes its own ids.
       stories: new Table(() => this.data, 'stories', {
         label: 'Story', defaultName: 'New Story',
-        buildDefaults: (data) => ({
-          teaser: data.teaser || '',
-          moveIds: data.moveIds || [],
-          assetIds: data.assetIds || [],
-          oracleIds: data.oracleIds || [],
-          truthIds: data.truthIds || [],
-          activeTruthIds: data.activeTruthIds || [],
-          regionIds: data.regionIds || [],
-          creatureIds: data.creatureIds || [],
-          placeIds: data.placeIds || [],
-          vowIds: data.vowIds || [],
-          narrationIds: data.narrationIds || [],
-          eventIds: data.eventIds || []
-        })
+        buildDefaults: (data) => {
+          const coreIdsFor = (type) => {
+            const idPrefix = Database.RULESET_SOURCES['ironsworn-classic'].idPrefix;
+            return Object.keys(this.data[type] || {}).filter(id => id.startsWith(idPrefix));
+          };
+          return {
+            teaser: data.teaser || 'Adventure and duty call...',
+            moveIds: data.moveIds || coreIdsFor('moves'),
+            assetIds: data.assetIds || coreIdsFor('assets'),
+            oracleIds: data.oracleIds || coreIdsFor('oracles'),
+            truthIds: data.truthIds || coreIdsFor('truths'),
+            activeTruthIds: data.activeTruthIds || [],
+            regionIds: data.regionIds || coreIdsFor('regions'),
+            characterIds: data.characterIds || [],
+            creatureIds: data.creatureIds || [],
+            placeIds: data.placeIds || [],
+            vowIds: data.vowIds || [],
+            narrationIds: data.narrationIds || [],
+            eventIds: data.eventIds || []
+          };
+        }
       })
     };
   }

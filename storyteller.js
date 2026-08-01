@@ -14,110 +14,135 @@
 // Depends on data_helpers.js (Table, LoreKeeper), character_manager.js
 // (CharacterManager), and campaign_and_vow.js (VowManager) being loaded first.
 
+// editUniverse() field -> loreKeeper.data collection key. Every field here
+// takes plain ids that must already exist in the matching collection,
+// except activeTruthIds - see editUniverse() for its "truthId[optionIndex]"
+// composite id format (only one active option per truth).
+const UNIVERSE_FIELDS = {
+  moveIds: 'moves',
+  assetIds: 'assets',
+  oracleIds: 'oracles',
+  truthIds: 'truths',
+  activeTruthIds: 'truths',
+  regionIds: 'regions',
+  creatureIds: 'creatures',
+  placeIds: 'places'
+};
+
 class StoryTeller {
   constructor(loreKeeper) {
     this.loreKeeper = loreKeeper;
-
-    // Constructed internally rather than passed in - IronswornApp's
-    // constructor now only makes LoreKeeper + StoryTeller, so StoryTeller
-    // owns its own CharacterManager/VowManager instances. No CampaignManager
-    // involved (VowManager's campaignManager param is left null).
     this.characterManager = new CharacterManager(loreKeeper);
-    this.vowManager = new VowManager(loreKeeper, null, this.characterManager);
-
-    // TODO (open question, not a decision): no RulesetManager/WorldManager
-    // here either - they're no longer constructed anywhere in the app. Per
-    // the relational data model (save_file is a flat list of entity IDs;
-    // active_story only fully hydrates the specific referenced entities when
-    // a story is opened), StoryTeller likely never needs *live* ruleset/world
-    // access - only a one-time read of loreKeeper.data at openStory() time.
-    // Flagging in case that assumption is wrong.
-
-
-
-    // The currently-opened story's hydrated data - only the entities actually
-    // referenced by the open story's *Ids arrays, copied out of
-    // loreKeeper.data at openStory() time. Never a live view into
-    // the full database - this is the one place that distinction matters.
-    // TODO: exact shape TBD; outline calls this "active_story".
     this.activeStory = null;
-
-    // Table instances and shape live on LoreKeeper - this just reads/writes
-    // through them, doesn't define or construct them. NOTE: named *Table
-    // here, not this.narrations/this.events - the outline also wants
-    // "narrations"/"events" as quick-access getters proxying the open story
-    // (see below), and a class can't have both an own-property assignment
-    // and a getter of the same name. Flagging this naming collision rather
-    // than silently picking one - let me know if you want it resolved
-    // differently.
-    this.narrationsTable = this.loreKeeper.tables.narrations;
-    this.eventsTable = this.loreKeeper.tables.events;
   }
 
   // --- Story lifecycle ---
 
+  // Creates a new story from a template - the default shape (ironsworn-
+  // classic move/asset/oracle/truth/region ids, empty everything else) lives
+  // on the stories Table's buildDefaults (data_helpers.js), not here.
   newStory() {
-    // TODO: creates a new story from a template - it can be saved, edited,
-    // played, or deleted from there. this.activeStory is the relational
-    // record itself (ID lists only, no hydrated copies - see the getters
-    // below for how content actually gets resolved):
-    // activeStory = {
-    //     name: "New Story"
-    //     teaser: "Adventure and duty call..."
-    //     moveIds[] // all core moves, from Ironsworn Rulebook
-    //     assetIds[] // all core assets, from Ironsworn Rulebook
-    //     oracleIds[] // all core oracles, from Ironsworn Rulebook
-    //     truthIds[] // all core truths, from Ironsworn Rulebook
-    //     activeTruthIds[] // empty - none selected yet
-    //     regionIds[] // all core regions, from Ironsworn Rulebook
-    //     creatureIds[] // empty
-    //     placeIds[] // empty
-    //     vowIds[] // empty
-    //     narrationIds[] // empty
-    //     eventIds[] // empty
-    // }
-    // (no characterIds - characters delegates straight to this.characterManager,
-    // same as it always has, not scoped per-story right now)
+    this.activeStory = this.loreKeeper.tables.stories.create();
+    return this.activeStory;
   }
 
+  // Looks up a story by id or name and assigns it directly to
+  // this.activeStory - no hydration/copying, this.activeStory IS the same
+  // object stored in loreKeeper.data.stories, so the getters below (and any
+  // in-place edits via editUniverse) never go stale.
   openStory(idOrName) {
-    // TODO: looks up a story (by id or name - shape TBD, no this.stories dict
-    // right now, single active story only) and assigns it directly to
-    // this.activeStory. No hydration/copying - the getters below resolve
-    // content live from loreKeeper.data each time they're read, so this
-    // never goes stale after e.g. makeMove() changes something.
+    const story = this.loreKeeper.tables.stories.getByIdOrName(idOrName);
+    if (!story) {
+      console.error(`❌ Story "${idOrName}" not found.`);
+      return null;
+    }
+    this.activeStory = story;
+    return this.activeStory;
   }
 
-  saveStory(idOrName) {
-    // TODO: persists the current story's relational record (id, name, teaser,
-    // moveIds[], assetIds[], oracleIds[], truthIds[], activeTruthIds[],
-    // regionIds[], creatureIds[], placeIds[], vowIds[], narrationIds[],
-    // eventIds[]) back to storage. Since there's no this.stories dict yet,
-    // "back to storage" needs a real destination decided before this is
-    // implemented for real.
+  // Persists the current story. newStory()/openStory() both point
+  // this.activeStory at the same object stored in loreKeeper.data.stories
+  // (not a copy), so any edits already live there - this just flushes
+  // storage. No args: it can only ever mean "save the active story."
+  saveStory() {
+    if (!this.activeStory) {
+      console.error(`❌ No active story to save.`);
+      return null;
+    }
+    this.loreKeeper.persist();
+    return this.activeStory;
   }
 
   finishStory(idOrName) {
-    // TODO: sets the story to read-only mode. Needs a flag on the story
-    // manifest (e.g. isFinished) that every mutating method here checks.
+    // ignore this for now
   }
 
   // --- Universe / truths ---
 
-  editUniverse() {
-    // TODO: the outline itself is unsure here ("?maybe via a UniverseManager
-    // that specializes in adding/removing from the story, and
-    // cloning/editing"). Not committing to a design - flagging for
-    // discussion before writing anything real.
+  // Adds or removes an id from one of the 8 universe-scoped id lists on
+  // this.activeStory (see UNIVERSE_FIELDS above). Every field takes a plain
+  // id that must already exist in the matching loreKeeper.data collection -
+  // except activeTruthIds, which takes a composite "truthId[optionIndex]"
+  // id (e.g. "ironsworn/truths/cataclysm[0]") since Ironsworn truths allow
+  // only one active option per truth: adding a new option for a truthId
+  // that's already active replaces the old entry rather than appending.
+  editUniverse(field, action, id) {
+    if (!this.activeStory) {
+      console.error(`❌ No active story open.`);
+      return null;
+    }
+
+    const collectionKey = UNIVERSE_FIELDS[field];
+    if (!collectionKey) {
+      console.error(`❌ Invalid field "${field}". Allowed fields: ${Object.keys(UNIVERSE_FIELDS).join(', ')}`);
+      return null;
+    }
+
+    if (action !== 'add' && action !== 'remove') {
+      console.error(`❌ Invalid action "${action}". Must be "add" or "remove".`);
+      return null;
+    }
+
+    if (action === 'remove') {
+      this.activeStory[field] = this.activeStory[field].filter(existingId => existingId !== id);
+      this.loreKeeper.persist();
+      return this.activeStory;
+    }
+
+    if (field === 'activeTruthIds') {
+      const match = String(id).match(/^(.+)\[(\d+)\]$/);
+      if (!match) {
+        console.error(`❌ activeTruthIds entries must be formatted "truthId[optionIndex]", e.g. "ironsworn/truths/cataclysm[0]".`);
+        return null;
+      }
+      const [, truthId, optionIndexStr] = match;
+      const truth = this.loreKeeper.data.truths[truthId];
+      if (!truth || !truth.options?.[Number(optionIndexStr)]) {
+        console.error(`❌ Truth "${truthId}" option index ${optionIndexStr} not found.`);
+        return null;
+      }
+      // Only one active option per truth - replace any existing entry for this truthId.
+      this.activeStory.activeTruthIds = this.activeStory.activeTruthIds.filter(existingId => !existingId.startsWith(`${truthId}[`));
+      this.activeStory.activeTruthIds.push(id);
+      this.loreKeeper.persist();
+      return this.activeStory;
+    }
+
+    if (!this.loreKeeper.data[collectionKey]?.[id]) {
+      console.error(`❌ "${id}" not found in ${collectionKey}.`);
+      return null;
+    }
+    if (this.activeStory[field].includes(id)) {
+      console.warn(`⚠️ "${id}" is already in ${field}.`);
+      return this.activeStory;
+    }
+
+    this.activeStory[field].push(id);
+    this.loreKeeper.persist();
+    return this.activeStory;
   }
 
-  updateActiveTruths() {
-    // TODO: tracks which truth options are active for the open story.
-  }
-
-  // --- Quick-access properties: read from the currently-opened/hydrated
-  // story only (this.activeStory) - null if no story is open. Never a live
-  // database view. ---
+  // --- Quick-access properties ---
 
   get name() {
     return this.activeStory?.name ?? null;
@@ -143,8 +168,6 @@ class StoryTeller {
   }
 
   get truths() {
-    // TODO: exact shape not decided - per todo.md, each entry should also
-    // carry whether it's in activeTruthIds, not just which truths are active.
     if (!this.activeStory) return null;
     return this.loreKeeper.getData('truths', this.activeStory.truthIds);
   }
@@ -170,16 +193,11 @@ class StoryTeller {
   }
 
   get vows() {
-    // Read-only view, scoped to this story - actual vow mutation still goes
-    // through this.vowManager (e.g. from makeMove), never reimplemented here.
     if (!this.activeStory) return null;
     return this.loreKeeper.getData('vows', this.activeStory.vowIds);
   }
 
   get narrations() {
-    // narrations/events are per-story, not globally shared like moves/assets/
-    // etc., but they still live in loreKeeper.data (via narrationsTable/
-    // eventsTable), so the same getData() used everywhere else applies.
     if (!this.activeStory) return null;
     return this.loreKeeper.getData('narrations', this.activeStory.narrationIds);
   }
