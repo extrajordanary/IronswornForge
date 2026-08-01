@@ -179,7 +179,7 @@ class StoryTeller {
 
   get activeTruths() {
     if (!this.activeStory) return null;
-    return this.loreKeeper.getData('truths', this.activeStory.activeTruthIds);
+    return this.loreKeeper.getData('activeTruths', this.activeStory.activeTruthIds);
   }
 
   get creatures() {

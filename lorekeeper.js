@@ -30,10 +30,41 @@ class LoreKeeper {
   // Filters data[type] down to just the given ids - computed live on every
   // call, never cached, so it can never go stale after a mutation elsewhere.
   getData(type, ids) {
+    if (type === 'activeTruths') return this._getActiveTruths(ids);
+
     const source = this.data[type] || {};
     const result = {};
     for (const id of ids || []) {
       if (source[id]) result[id] = source[id];
+    }
+    return result;
+  }
+
+  // Resolves StoryTeller.editUniverse()'s activeTruthIds composite ids -
+  // "truthId[optionIndex]" (e.g. "ironsworn/truths/cataclysm[0]") - against
+  // the truths collection. Keyed by 'activeTruths' rather than 'truths'
+  // since these ids need this different parsing, not a plain id lookup.
+  _getActiveTruths(ids) {
+    const source = this.data.truths || {};
+    const result = {};
+    for (const compositeId of ids || []) {
+      // Matches "truthId[optionIndex]", e.g. "ironsworn/truths/cataclysm[0]".
+      // match[0] is the whole matched string (unused here); match[1] is
+      // everything before "[" (the truth's id); match[2] is the digits
+      // inside the brackets (which option was selected).
+      const match = String(compositeId).match(/^(.+)\[(\d+)\]$/);
+      if (!match) continue;
+
+      const truthId = match[1];
+      const optionIndex = Number(match[2]);
+      const truth = source[truthId];
+      if (!truth) continue;
+
+      result[truthId] = {
+        ...truth,
+        selectedOptionIndex: optionIndex,
+        selectedOption: truth.options?.[optionIndex] ?? null
+      };
     }
     return result;
   }
