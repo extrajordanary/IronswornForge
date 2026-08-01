@@ -1,6 +1,9 @@
 // Character manager: character sheets, stats, meters, debilities, XP.
 // Depends on data_helpers.js (Table, LoreKeeper) being loaded first.
 
+const VALID_STATS = ['edge', 'heart', 'iron', 'shadow', 'wits'];
+const VALID_DEBILITIES = ['wounded', 'shaken', 'unprepared', 'encumbered', 'maimed', 'corrupted', 'cursed', 'tormented'];
+
 class CharacterManager {
   constructor(loreKeeper, campaignManager = null) {
     this.loreKeeper = loreKeeper;
@@ -127,10 +130,9 @@ class CharacterManager {
       return null;
     }
 
-    const validStats = ['edge', 'heart', 'iron', 'shadow', 'wits'];
     const cleanStat = String(statName).toLowerCase();
-    if (!validStats.includes(cleanStat)) {
-      console.error(`❌ Invalid stat "${statName}". Valid stats are: ${validStats.join(', ')}`);
+    if (!VALID_STATS.includes(cleanStat)) {
+      console.error(`❌ Invalid stat "${statName}". Valid stats are: ${VALID_STATS.join(', ')}`);
       return null;
     }
 
@@ -232,11 +234,10 @@ class CharacterManager {
       return null;
     }
 
-    const validDebilities = ['wounded', 'shaken', 'unprepared', 'encumbered', 'maimed', 'corrupted', 'cursed', 'tormented'];
     const cleanDebility = String(debilityName).toLowerCase();
 
-    if (!validDebilities.includes(cleanDebility)) {
-      console.error(`❌ Invalid debility "${debilityName}". Valid debilities: ${validDebilities.join(', ')}`);
+    if (!VALID_DEBILITIES.includes(cleanDebility)) {
+      console.error(`❌ Invalid debility "${debilityName}". Valid debilities: ${VALID_DEBILITIES.join(', ')}`);
       return null;
     }
 
@@ -253,11 +254,10 @@ class CharacterManager {
       return null;
     }
 
-    const validDebilities = ['wounded', 'shaken', 'unprepared', 'encumbered', 'maimed', 'corrupted', 'cursed', 'tormented'];
     const cleanDebility = String(debilityName).toLowerCase();
 
-    if (!validDebilities.includes(cleanDebility)) {
-      console.error(`❌ Invalid debility "${debilityName}". Valid debilities: ${validDebilities.join(', ')}`);
+    if (!VALID_DEBILITIES.includes(cleanDebility)) {
+      console.error(`❌ Invalid debility "${debilityName}". Valid debilities: ${VALID_DEBILITIES.join(', ')}`);
       return null;
     }
 

@@ -39,7 +39,6 @@ class LocalStorageAdapter {
 
 // Base CRUD + validation for entities that live inside Database.data[type]
 // (moves, assets, oracles, truths, regions, places, creatures, characters, vows).
-// Managers own the "attach to parent manifest" step, since that differs per type.
 class Table {
   constructor(getDatabase, type, config) {
     this.getDatabase = getDatabase;
@@ -92,8 +91,7 @@ class Table {
       return null;
     }
     if (!id.startsWith('custom/')) {
-      const paramName = this.config.parentParamName || 'worldName';
-      console.error(`🛡️ Guard Triggered: Cannot mutate immutable Core ${this.config.label.toLowerCase()} [${id}]. Call app.${this.config.ownerNamespace}.clone(${paramName}, "${id}") or app.${this.config.ownerNamespace}.cloneAndReplace(${paramName}, "${id}") first!`);
+      console.error(`🛡️ Guard Triggered: Cannot mutate immutable Core ${this.config.label.toLowerCase()} [${id}]. Call .cloneEntity("${id}") to make an editable custom copy, then update that copy's new id instead!`);
       return null;
     }
     if (!this.config.validFields.includes(field)) {
@@ -146,10 +144,350 @@ class Table {
 // The shared entity store for every manager. Rulesets, world settings, campaigns,
 // and vows are all just collections of pointers (ID arrays) into this Database.
 class Database {
+  // Datasworn `type` -> predefined table name. Extend this when a new source
+  // (Starforged, Sundered Isles, ...) introduces a type that should land in
+  // an existing bucket, or when `places`/`creatures` gain a real source type.
+  // NOTE: `truth`/`setting_truth` are carried over from this repo's original
+  // shape-sniffing transform; `region_entry` was added speculatively when
+  // this was rewritten to dispatch by `type` and has NOT been verified
+  // against a real fetched Datasworn payload (only `region` was in the
+  // original code) - confirm against `app.database.init()` output before
+  // relying on it.
+  static TYPE_TO_BUCKET = {
+    move: 'moves',
+    asset: 'assets',
+    oracle_rollable: 'oracles',
+    truth: 'truths',
+    setting_truth: 'truths',
+    region_entry: 'regions',
+    region: 'regions'
+  };
+
+  // Buckets actually populated by transformDataswornToDatabase (i.e. the
+  // distinct values of TYPE_TO_BUCKET) - used by loadRulesetSource() to know
+  // which buckets to merge a second Datasworn source into. `places`/
+  // `creatures` are deliberately excluded: no Datasworn source type maps to
+  // them yet, they only exist as Table-backed collections for custom content
+  // (see this.tables below).
+  static DATASWORN_BUCKETS = ['moves', 'assets', 'oracles', 'truths', 'regions'];
+
+  static RULESET_SOURCES = {
+    'ironsworn-classic': {
+      id: 'ironsworn-classic',
+      name: 'Ironsworn Classic',
+      url: 'https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json'
+    },
+    'starforged': {
+      id: 'starforged',
+      name: 'Starforged',
+      url: 'https://cdn.jsdelivr.net/npm/@datasworn/starforged/json/starforged.json'
+    },
+    'sundered-isles': {
+      id: 'sundered-isles',
+      name: 'Sundered Isles',
+      url: 'https://cdn.jsdelivr.net/npm/@datasworn/sundered-isles/json/sundered_isles.json'
+    }
+  };
+
   constructor(storageAdapter) {
     this.storage = storageAdapter;
     this.data = {};
     this.normalizeSchema();
+
+    // Every Table instance - Datasworn-backed types (moves, assets, oracles,
+    // truths, regions, places, creatures) as well as purely user-authored
+    // types (characters, vows, narrations, events, stories) - is created
+    // here, keyed by entity type. This is the one place that knows what each
+    // entity type looks like. Custom records for the Datasworn-backed types
+    // are built in the same raw Datasworn shape core entries already use
+    // (see transformDataswornToDatabase below), so a mixed collection of
+    // core + custom entries looks uniform to any reader - no separate
+    // "convenience shape" for hand-authored content. LoreKeeper just exposes
+    // this.tables to the rest of the app (CharacterManager/VowManager/
+    // StoryTeller) - it doesn't define or construct tables itself.
+    this.tables = {
+      moves: new Table(() => this.data, 'moves', {
+        label: 'Move', defaultName: 'Custom Move',
+        validFields: ['name', 'stat', 'trigger', 'strongHit', 'weakHit', 'miss'],
+        buildDefaults: (data) => ({
+          type: 'move',
+          roll_type: data.stat || data.roll_type || 'action_roll',
+          trigger: { text: data.trigger || 'When you perform this custom action...' },
+          outcomes: {
+            strong_hit: { text: data.strongHit || 'On a strong hit, achieve your goal.' },
+            weak_hit: { text: data.weakHit || 'On a weak hit, achieve your goal at a cost.' },
+            miss: { text: data.miss || 'On a miss, pay the price.' }
+          }
+        }),
+        applyField: (entity, field, value) => {
+          if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+          switch (field) {
+            case 'name': entity.name = value; break;
+            case 'stat': entity.roll_type = value; break;
+            case 'trigger': entity.trigger = { text: value }; break;
+            case 'strongHit': entity.outcomes.strong_hit = { text: value }; break;
+            case 'weakHit': entity.outcomes.weak_hit = { text: value }; break;
+            case 'miss': entity.outcomes.miss = { text: value }; break;
+          }
+          return null;
+        }
+      }),
+
+      assets: new Table(() => this.data, 'assets', {
+        label: 'Asset', defaultName: 'Custom Asset',
+        validFields: ['name', 'category', 'ability1', 'ability2', 'ability3'],
+        buildDefaults: (data) => ({
+          type: 'asset',
+          category: data.category || 'Custom Assets',
+          abilities: data.abilities || [
+            { text: data.ability1 || 'First ability text...', enabled: true },
+            { text: data.ability2 || 'Second ability text...', enabled: false },
+            { text: data.ability3 || 'Third ability text...', enabled: false }
+          ]
+        }),
+        applyField: (entity, field, value) => {
+          if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+          if (!Array.isArray(entity.abilities)) entity.abilities = [];
+          switch (field) {
+            case 'name': entity.name = value; break;
+            case 'category': entity.category = value; break;
+            case 'ability1':
+              if (!entity.abilities[0]) entity.abilities[0] = { text: '', enabled: true };
+              entity.abilities[0].text = value;
+              break;
+            case 'ability2':
+              if (!entity.abilities[1]) entity.abilities[1] = { text: '', enabled: false };
+              entity.abilities[1].text = value;
+              break;
+            case 'ability3':
+              if (!entity.abilities[2]) entity.abilities[2] = { text: '', enabled: false };
+              entity.abilities[2].text = value;
+              break;
+          }
+          return null;
+        }
+      }),
+
+      oracles: new Table(() => this.data, 'oracles', {
+        label: 'Oracle', defaultName: 'Custom Oracle',
+        validFields: ['name', 'rows'],
+        buildDefaults: (data) => ({
+          type: 'oracle_rollable',
+          rows: data.rows || [
+            { min: 1, max: 50, text: 'Outcome Option A' },
+            { min: 51, max: 100, text: 'Outcome Option B' }
+          ]
+        }),
+        applyField: (entity, field, value) => {
+          switch (field) {
+            case 'name':
+              if (typeof value !== 'string' || !value.trim()) return `❌ Value for "name" must be a non-empty string.`;
+              entity.name = value;
+              return null;
+            case 'rows':
+              if (!Array.isArray(value)) return `❌ Value for "rows" must be an array of table rows.`;
+              entity.rows = value;
+              return null;
+          }
+        }
+      }),
+
+      truths: new Table(() => this.data, 'truths', {
+        label: 'Truth', defaultName: 'Custom Truth',
+        validFields: ['name', 'options'],
+        buildDefaults: (data, customId) => {
+          const rawOptions = data.options || [
+            { text: data.option1 || 'First truth option description...' },
+            { text: data.option2 || 'Second truth option description...' },
+            { text: data.option3 || 'Third truth option description...' }
+          ];
+          return {
+            type: 'setting_truth',
+            options: rawOptions.map((opt, idx) => ({
+              _id: opt._id || `${customId}/options/${idx + 1}`,
+              text: opt.text || opt.name || `Option ${idx + 1}`,
+              description: opt.description || opt.text || ''
+            }))
+          };
+        },
+        applyField: (entity, field, value) => {
+          switch (field) {
+            case 'name':
+              if (typeof value !== 'string' || !value.trim()) return `❌ Value for "name" must be a non-empty string.`;
+              entity.name = value;
+              return null;
+            case 'options':
+              if (!Array.isArray(value)) return `❌ Value for "options" must be an array of truth options.`;
+              entity.options = value.map((opt, idx) => ({
+                _id: opt._id || `${entity._id}/options/${idx + 1}`,
+                text: opt.text || opt.name || `Option ${idx + 1}`,
+                description: opt.description || opt.text || ''
+              }));
+              return null;
+          }
+        }
+      }),
+
+      regions: new Table(() => this.data, 'regions', {
+        label: 'Region', defaultName: 'Custom Region',
+        validFields: ['name', 'description'],
+        buildDefaults: (data) => ({
+          type: 'region_entry',
+          description: data.description || 'Description of this new custom region...'
+        }),
+        applyField: (entity, field, value) => {
+          if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+          entity[field] = value;
+          return null;
+        }
+      }),
+
+      places: new Table(() => this.data, 'places', {
+        label: 'Place', defaultName: 'Custom Place',
+        validFields: ['name', 'description', 'regionId'],
+        buildDefaults: (data) => ({
+          type: 'place',
+          description: data.description || '',
+          regionId: data.regionId || data.parentRegionId || data.region || null
+        }),
+        applyField: (entity, field, value) => {
+          if (field === 'regionId') {
+            entity.regionId = value || null;
+            return null;
+          }
+          if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+          entity[field] = value;
+          return null;
+        }
+      }),
+
+      creatures: new Table(() => this.data, 'creatures', {
+        label: 'Creature', defaultName: 'Custom Creature',
+        validFields: ['name', 'description', 'regions', 'locations'],
+        buildDefaults: (data) => {
+          const rawRegions = data.regions || (data.region ? [data.region] : []);
+          const rawLocations = data.locations || (data.location ? [data.location] : data.places || []);
+          return {
+            type: 'creature',
+            description: data.description || '',
+            regions: Array.isArray(rawRegions) ? rawRegions : [rawRegions],
+            locations: Array.isArray(rawLocations) ? rawLocations : [rawLocations]
+          };
+        },
+        applyField: (entity, field, value) => {
+          if (field === 'regions' || field === 'locations') {
+            if (!Array.isArray(value)) return `❌ Value for "${field}" must be an array.`;
+            entity[field] = value;
+            return null;
+          }
+          if (typeof value !== 'string' || !value.trim()) return `❌ Value for field "${field}" must be a non-empty string.`;
+          entity[field] = value;
+          return null;
+        }
+      }),
+
+      characters: new Table(() => this.data, 'characters', {
+        label: 'Character', defaultName: 'Custom Character',
+        buildDefaults: (data) => ({
+          description: data.description || '',
+          stats: {
+            edge: data.stats?.edge ?? 1,
+            heart: data.stats?.heart ?? 1,
+            iron: data.stats?.iron ?? 1,
+            shadow: data.stats?.shadow ?? 1,
+            wits: data.stats?.wits ?? 1
+          },
+          meters: {
+            health: { current: data.meters?.health?.current ?? 5, max: data.meters?.health?.max ?? 5 },
+            spirit: { current: data.meters?.spirit?.current ?? 5, max: data.meters?.spirit?.max ?? 5 },
+            supply: { current: data.meters?.supply?.current ?? 5, max: data.meters?.supply?.max ?? 5 },
+            momentum: {
+              current: data.meters?.momentum?.current ?? 2,
+              max: data.meters?.momentum?.max ?? 10,
+              min: data.meters?.momentum?.min ?? -6,
+              reset: data.meters?.momentum?.reset ?? 2
+            }
+          },
+          debilities: {
+            wounded: Boolean(data.debilities?.wounded),
+            shaken: Boolean(data.debilities?.shaken),
+            unprepared: Boolean(data.debilities?.unprepared),
+            encumbered: Boolean(data.debilities?.encumbered),
+            maimed: Boolean(data.debilities?.maimed),
+            corrupted: Boolean(data.debilities?.corrupted),
+            cursed: Boolean(data.debilities?.cursed),
+            tormented: Boolean(data.debilities?.tormented)
+          },
+          experience: {
+            earned: data.experience?.earned ?? 0,
+            spent: data.experience?.spent ?? 0
+          }
+        })
+      }),
+
+      vows: new Table(() => this.data, 'vows', {
+        label: 'Vow', defaultName: 'New Vow',
+        buildDefaults: (data) => {
+          const validRanks = ['troublesome', 'dangerous', 'formidable', 'extreme', 'epic'];
+          const rank = validRanks.includes(String(data.rank).toLowerCase()) ? String(data.rank).toLowerCase() : 'dangerous';
+          return {
+            description: data.description || '',
+            campaignId: data.campaignId || null,
+            rank: rank,
+            ticks: Math.max(0, Math.min(40, Number(data.ticks) || 0)),
+            characterIds: data.characterIds || [],
+            status: 'active',
+            createdAt: new Date().toISOString()
+          };
+        }
+      }),
+
+      narrations: new Table(() => this.data, 'narrations', {
+        label: 'Narration', defaultName: 'New Narration',
+        // TODO: shape per outline comment - "new object type with id,
+        // created_at, type, text". validFields/applyField not decided yet.
+        buildDefaults: (data) => ({
+          type: data.type || 'narration',
+          text: data.text || '',
+          createdAt: new Date().toISOString()
+        })
+      }),
+
+      events: new Table(() => this.data, 'events', {
+        label: 'Event', defaultName: 'New Event',
+        // TODO: event shape is much less defined in the outline than
+        // narration - logEvent(data) suggests a flexible passthrough (move
+        // made, dice result, stat changes, etc). Revisit once makeMove's
+        // shape is settled.
+        buildDefaults: (data) => ({
+          ...data,
+          createdAt: new Date().toISOString()
+        })
+      }),
+
+      // Flat/relational storage for stories - name/teaser plus *Ids[] arrays
+      // pointing into the other collections, never nested/hydrated data.
+      // Matches StoryTeller.activeStory's shape (see storyteller.js);
+      // newStory()/openStory()/saveStory() are still TODO stubs, this just
+      // gives them a real place to read/write once implemented.
+      stories: new Table(() => this.data, 'stories', {
+        label: 'Story', defaultName: 'New Story',
+        buildDefaults: (data) => ({
+          teaser: data.teaser || '',
+          moveIds: data.moveIds || [],
+          assetIds: data.assetIds || [],
+          oracleIds: data.oracleIds || [],
+          truthIds: data.truthIds || [],
+          activeTruthIds: data.activeTruthIds || [],
+          regionIds: data.regionIds || [],
+          creatureIds: data.creatureIds || [],
+          placeIds: data.placeIds || [],
+          vowIds: data.vowIds || [],
+          narrationIds: data.narrationIds || [],
+          eventIds: data.eventIds || []
+        })
+      })
+    };
   }
 
   // Every collection any Table (see LoreKeeper.tables) can write to must have
@@ -160,7 +498,20 @@ class Database {
   // replace() (e.g. an older save file loaded from disk).
   normalizeSchema() {
     if (!this.data) this.data = {};
-    const collections = ['moves', 'assets', 'oracles', 'truths', 'regions', 'places', 'creatures', 'characters', 'vows', 'narrations', 'events', 'stories'];
+    const collections = [
+      'moves', 
+      'assets', 
+      'oracles', 
+      'truths', 
+      'regions', 
+      'places', 
+      'creatures', 
+      'characters', 
+      'vows', 
+      'narrations', 
+      'events', 
+      'stories'
+    ];
     for (const col of collections) {
       if (!this.data[col]) this.data[col] = {};
     }
@@ -220,7 +571,8 @@ class Database {
     const result = await this.fetchDatasworn(rulesetSourceId);
     if (!result) return null;
 
-    for (const bucket of Database.DATASWORN_BUCKETS) {
+    const buckets = ['moves', 'assets', 'oracles', 'truths', 'regions', 'places', 'creatures'];
+    for (const bucket of buckets) {
       Object.assign(this.data[bucket], result.database[bucket]);
     }
     this.persist();
@@ -263,7 +615,7 @@ class Database {
   // entity (a move's trigger text, an oracle's rows) is a query concern,
   // not a storage concern - that lives wherever the data is read, not here.
   transformDataswornToDatabase(raw) {
-    const database = { moves: {}, assets: {}, oracles: {}, truths: {}, regions: {}, places: {}, creatures: {} };
+    const database = { moves: {}, assets: {}, oracles: {}, truths: {}, regions: {} };
 
     const walk = (node) => {
       if (!node || typeof node !== 'object') return;
@@ -286,39 +638,6 @@ class Database {
     return { database };
   }
 }
-
-// Datasworn `type` -> predefined table name. Extend this when a new source
-// (Starforged, Sundered Isles, ...) introduces a type that should land in an
-// existing bucket, or when `places`/`creatures` gain a real source type.
-Database.TYPE_TO_BUCKET = {
-  move: 'moves',
-  asset: 'assets',
-  oracle_rollable: 'oracles',
-  truth: 'truths',
-  setting_truth: 'truths',
-  region_entry: 'regions',
-  region: 'regions'
-};
-
-Database.DATASWORN_BUCKETS = ['moves', 'assets', 'oracles', 'truths', 'regions', 'places', 'creatures'];
-
-Database.RULESET_SOURCES = {
-  'ironsworn-classic': {
-    id: 'ironsworn-classic',
-    name: 'Ironsworn Classic',
-    url: 'https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json'
-  },
-  'starforged': {
-    id: 'starforged',
-    name: 'Starforged',
-    url: 'https://cdn.jsdelivr.net/npm/@datasworn/starforged/json/starforged.json'
-  },
-  'sundered-isles': {
-    id: 'sundered-isles',
-    name: 'Sundered Isles',
-    url: 'https://cdn.jsdelivr.net/npm/@datasworn/sundered-isles/json/sundered_isles.json'
-  }
-};
 
 class FileSystemAdapter {
   async saveToFile(payload, fileHandle = null) {

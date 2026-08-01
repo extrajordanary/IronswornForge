@@ -16,114 +16,11 @@ class LoreKeeper {
     this.fs = new FileSystemAdapter();
     this.activeFileHandle = null;
 
-    // Every Table instance (characters, vows, narrations, events, stories) is
-    // created here, keyed by entity type - this is the one place that knows
-    // what each entity type looks like (character stats/meters, vow rank
-    // rules, etc). CharacterManager/VowManager/StoryTeller just read/write
-    // through loreKeeper.tables.<type> - they don't define or construct tables.
-    this.tables = {
-      characters: new Table(() => this.data, 'characters', {
-        label: 'Character', defaultName: 'Custom Character',
-        buildDefaults: (data) => ({
-          description: data.description || '',
-          stats: {
-            edge: data.stats?.edge ?? 1,
-            heart: data.stats?.heart ?? 1,
-            iron: data.stats?.iron ?? 1,
-            shadow: data.stats?.shadow ?? 1,
-            wits: data.stats?.wits ?? 1
-          },
-          meters: {
-            health: { current: data.meters?.health?.current ?? 5, max: data.meters?.health?.max ?? 5 },
-            spirit: { current: data.meters?.spirit?.current ?? 5, max: data.meters?.spirit?.max ?? 5 },
-            supply: { current: data.meters?.supply?.current ?? 5, max: data.meters?.supply?.max ?? 5 },
-            momentum: {
-              current: data.meters?.momentum?.current ?? 2,
-              max: data.meters?.momentum?.max ?? 10,
-              min: data.meters?.momentum?.min ?? -6,
-              reset: data.meters?.momentum?.reset ?? 2
-            }
-          },
-          debilities: {
-            wounded: Boolean(data.debilities?.wounded),
-            shaken: Boolean(data.debilities?.shaken),
-            unprepared: Boolean(data.debilities?.unprepared),
-            encumbered: Boolean(data.debilities?.encumbered),
-            maimed: Boolean(data.debilities?.maimed),
-            corrupted: Boolean(data.debilities?.corrupted),
-            cursed: Boolean(data.debilities?.cursed),
-            tormented: Boolean(data.debilities?.tormented)
-          },
-          experience: {
-            earned: data.experience?.earned ?? 0,
-            spent: data.experience?.spent ?? 0
-          }
-        })
-      }),
-
-      vows: new Table(() => this.data, 'vows', {
-        label: 'Vow', defaultName: 'New Vow',
-        buildDefaults: (data) => {
-          const validRanks = ['troublesome', 'dangerous', 'formidable', 'extreme', 'epic'];
-          const rank = validRanks.includes(String(data.rank).toLowerCase()) ? String(data.rank).toLowerCase() : 'dangerous';
-          return {
-            description: data.description || '',
-            campaignId: data.campaignId || null,
-            rank: rank,
-            ticks: Math.max(0, Math.min(40, Number(data.ticks) || 0)),
-            characterIds: data.characterIds || [],
-            status: 'active',
-            createdAt: new Date().toISOString()
-          };
-        }
-      }),
-
-      narrations: new Table(() => this.data, 'narrations', {
-        label: 'Narration', defaultName: 'New Narration',
-        // TODO: shape per outline comment - "new object type with id,
-        // created_at, type, text". validFields/applyField not decided yet.
-        buildDefaults: (data) => ({
-          type: data.type || 'narration',
-          text: data.text || '',
-          createdAt: new Date().toISOString()
-        })
-      }),
-
-      events: new Table(() => this.data, 'events', {
-        label: 'Event', defaultName: 'New Event',
-        // TODO: event shape is much less defined in the outline than
-        // narration - logEvent(data) suggests a flexible passthrough (move
-        // made, dice result, stat changes, etc). Revisit once makeMove's
-        // shape is settled.
-        buildDefaults: (data) => ({
-          ...data,
-          createdAt: new Date().toISOString()
-        })
-      }),
-
-      // Flat/relational storage for stories - name/teaser plus *Ids[] arrays
-      // pointing into the other collections, never nested/hydrated data.
-      // Matches StoryTeller.activeStory's shape (see storyteller.js);
-      // newStory()/openStory()/saveStory() are still TODO stubs, this just
-      // gives them a real place to read/write once implemented.
-      stories: new Table(() => this.data, 'stories', {
-        label: 'Story', defaultName: 'New Story',
-        buildDefaults: (data) => ({
-          teaser: data.teaser || '',
-          moveIds: data.moveIds || [],
-          assetIds: data.assetIds || [],
-          oracleIds: data.oracleIds || [],
-          truthIds: data.truthIds || [],
-          activeTruthIds: data.activeTruthIds || [],
-          regionIds: data.regionIds || [],
-          creatureIds: data.creatureIds || [],
-          placeIds: data.placeIds || [],
-          vowIds: data.vowIds || [],
-          narrationIds: data.narrationIds || [],
-          eventIds: data.eventIds || []
-        })
-      })
-    };
+    // Table instances (characters, vows, narrations, events, stories) are
+    // constructed on Database, not here - LoreKeeper just exposes them so
+    // CharacterManager/VowManager/StoryTeller can keep reading/writing
+    // through loreKeeper.tables.<type> without knowing Database owns them.
+    this.tables = this.database.tables;
   }
 
   get data() {
@@ -157,8 +54,6 @@ class LoreKeeper {
     this.storage.clear();
   }
 
-  // Thin pass-through - the dump's shape lives on Database.exportDump(),
-  // the write-to-disk mechanics live on FileSystemAdapter.saveToFile().
   async saveToFile() {
     if (!this.data) {
       console.error(`❌ No database data found to save.`);
@@ -170,8 +65,6 @@ class LoreKeeper {
     return { dump, fileHandle: this.activeFileHandle };
   }
 
-  // Thin pass-through - reading the file lives on FileSystemAdapter, applying
-  // it to the in-memory/localStorage state lives on Database.importDump().
   async loadFromFile() {
     const result = await this.fs.loadFromFile();
     if (!result) return null;
