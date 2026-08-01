@@ -73,6 +73,28 @@ class LoreKeeper {
     return result;
   }
 
+  // Rolls up a random Ironsworn character name: "NAME the DESCRIPTOR ROLE"
+  // (e.g. "Solana the Stoic Healer") from the Ironlander name, character
+  // descriptor, and character role oracles. Only ironsworn-classic's
+  // oracles are used - hardcoded "classic/" rather than looked up via
+  // Database.RULESET_SOURCES, since there's no runtime ruleset switching.
+  // Returns null (with a console.error explaining why) if those oracles
+  // aren't loaded yet - most commonly because loreKeeper.init() hasn't
+  // resolved yet, e.g. calling this before `await app.loreKeeper.init()`.
+  randomCharacterName() {
+    const nameTableId = Math.random() < 0.5 ? 'classic/oracles/name/ironlander/a' : 'classic/oracles/name/ironlander/b';
+    const firstName = Database.rollOracleText(this.data.oracles[nameTableId]);
+    const descriptor = Database.rollOracleText(this.data.oracles['classic/oracles/character/descriptor']);
+    const role = Database.rollOracleText(this.data.oracles['classic/oracles/character/role']);
+
+    if (!firstName || !descriptor || !role) {
+      console.error(`❌ randomCharacterName() failed - ironsworn-classic oracles aren't loaded yet. Has loreKeeper.init() resolved? (Object.keys(loreKeeper.data.oracles).length should be > 0.)`);
+      return null;
+    }
+
+    return `${firstName} the ${descriptor} ${role}`;
+  }
+
   async init() {
     return await this.database.init();
   }

@@ -5,25 +5,20 @@ const VALID_STATS = ['edge', 'heart', 'iron', 'shadow', 'wits'];
 const VALID_DEBILITIES = ['wounded', 'shaken', 'unprepared', 'encumbered', 'maimed', 'corrupted', 'cursed', 'tormented'];
 
 class CharacterManager {
-  constructor(loreKeeper, campaignManager = null) {
+  constructor(loreKeeper) {
     this.loreKeeper = loreKeeper;
-    this.campaignManager = campaignManager;
 
     // Table instance and shape live on LoreKeeper - this just reads/writes
     // through it, doesn't define or construct it.
     this.characters = this.loreKeeper.tables.characters;
   }
 
-  setCampaignManager(campaignManager) {
-    this.campaignManager = campaignManager;
-  }
-
   help() {
     console.group('%c CharacterManager API Commands', 'color: #06b6d4; font-weight: bold; font-size: 13px;');
     console.log('%c.getCharacter(idOrName)', 'color: #10b981; font-weight: bold;', '- Returns character sheet object with bound CRUD methods');
     console.log('%c.getAllCharacters()', 'color: #10b981; font-weight: bold;', '- Returns summary array of all character sheets');
-    console.log('%c.createCharacter(data, campaignIdOrName)', 'color: #10b981; font-weight: bold;', '- Creates character sheet in database & optionally links to campaign');
-    console.log('%c.updateCharacter(characterId, field, value)', 'color: #10b981; font-weight: bold;', '- Updates "name" or "description" metadata');
+    console.log('%c.createCharacter(data, storyId)', 'color: #10b981; font-weight: bold;', '- Creates character sheet in database, optionally bound to a story via storyId');
+    console.log('%c.updateCharacter(characterId, field, value)', 'color: #10b981; font-weight: bold;', '- Updates "name", "description", or "storyId" metadata');
     console.log('%c.updateStat(characterId, statName, newValue)', 'color: #10b981; font-weight: bold;', '- Updates stat (edge, heart, iron, shadow, wits)');
     console.log('%c.increaseHealth / decreaseHealth(characterId, amount)', 'color: #10b981; font-weight: bold;', '- Modifies Health meter');
     console.log('%c.increaseSpirit / decreaseSpirit(characterId, amount)', 'color: #10b981; font-weight: bold;', '- Modifies Spirit meter');
@@ -67,6 +62,7 @@ class CharacterManager {
     return Object.values(this.characters.records).map(c => ({
       id: c._id,
       name: c.name,
+      storyId: c.storyId,
       stats: c.stats,
       health: c.meters?.health?.current,
       spirit: c.meters?.spirit?.current,
@@ -75,16 +71,13 @@ class CharacterManager {
     }));
   }
 
-  createCharacter(data, campaignIdOrName = null) {
-    const newCharacter = this.characters.create(data);
+  createCharacter(data, storyId = null) {
+    const inputData = typeof data === 'string' ? { name: data } : (data || {});
+    const name = inputData.name || this.loreKeeper.randomCharacterName();
+    const newCharacter = this.characters.create({ ...inputData, name, storyId: inputData.storyId || storyId });
     this.loreKeeper.persist();
 
     console.log(`✨ Created Character [%c${newCharacter._id}%c] "${newCharacter.name}" in storage`, 'color: #10b981;', '');
-
-    if (campaignIdOrName && this.campaignManager) {
-      this.campaignManager.addCharacterToCampaign(campaignIdOrName, newCharacter._id);
-    }
-
     return this.getCharacter(newCharacter._id);
   }
 
@@ -102,7 +95,7 @@ class CharacterManager {
       return null;
     }
 
-    const allowedFields = ['name', 'description'];
+    const allowedFields = ['name', 'description', 'storyId'];
     if (!allowedFields.includes(field)) {
       console.error(`🛡️ Guard Triggered: updateCharacter() only applies to: [${allowedFields.join(', ')}]. Use dedicated helpers for stats, meters, debilities, or experience.`);
       return null;
@@ -116,6 +109,8 @@ class CharacterManager {
       character.name = value.trim();
     } else if (field === 'description') {
       character.description = String(value || '');
+    } else if (field === 'storyId') {
+      character.storyId = value || null;
     }
 
     this.loreKeeper.persist();

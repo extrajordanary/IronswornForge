@@ -196,6 +196,19 @@ class StoryTeller {
     return this.loreKeeper.getData('places', this.activeStory.placeIds);
   }
 
+  // Unlike the other collections, characters aren't tracked via an id list
+  // on the story - each character carries its own storyId (see
+  // CharacterManager.createCharacter/updateCharacter), so this filters
+  // live instead of resolving a fixed id list.
+  get characters() {
+    if (!this.activeStory) return null;
+    const result = {};
+    for (const [id, character] of Object.entries(this.characterManager.characters.records)) {
+      if (character.storyId === this.activeStory._id) result[id] = character;
+    }
+    return result;
+  }
+
   get vows() {
     if (!this.activeStory) return null;
     return this.loreKeeper.getData('vows', this.activeStory.vowIds);

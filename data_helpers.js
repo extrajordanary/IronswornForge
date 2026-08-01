@@ -184,6 +184,20 @@ class Database {
     return ranges;
   }
 
+  // Rolls an oracle (a Datasworn oracle_rollable, e.g. `oracles['classic/
+  // oracles/character/role']`) by picking a random number across its dice
+  // range and returning whichever row's [min, max] contains it - i.e. a real
+  // weighted roll, not a uniform pick across rows (rows can span different
+  // widths, e.g. Character Role's rows span 1-100 in uneven chunks). Returns
+  // null if the oracle isn't loaded/has no rows.
+  static rollOracleText(oracle) {
+    if (!oracle?.rows?.length) return null;
+    const max = Math.max(...oracle.rows.map(row => row.max ?? row.min ?? 1));
+    const roll = Math.floor(Math.random() * max) + 1;
+    const row = oracle.rows.find(row => roll >= (row.min ?? 1) && roll <= (row.max ?? row.min ?? 1));
+    return row?.text ?? null;
+  }
+
   // Fisher-Yates shuffle - returns a new shuffled array, never mutates the
   // input. Used to randomize the default Ironsworn stat array [3,2,2,1,1]
   // per character (see this.tables.characters below) while keeping the
@@ -438,7 +452,9 @@ class Database {
           // fresh per character so the constrained set lands on a different
           // stat each time - explicit data.stats.<stat> overrides still win.
           const [edgeDefault, heartDefault, ironDefault, shadowDefault, witsDefault] = Database.shuffleArray([3, 2, 2, 1, 1]);
+
           return {
+            storyId: data.storyId || null,
             description: data.description || 'A heroic adventurer no doubt.',
             stats: {
               edge: data.stats?.edge ?? edgeDefault,
@@ -538,7 +554,6 @@ class Database {
             truthIds: data.truthIds || coreIdsFor('truths'),
             activeTruthIds: data.activeTruthIds || [],
             regionIds: data.regionIds || coreIdsFor('regions'),
-            characterIds: data.characterIds || [],
             creatureIds: data.creatureIds || [],
             placeIds: data.placeIds || [],
             vowIds: data.vowIds || [],
