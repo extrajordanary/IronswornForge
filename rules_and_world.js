@@ -1,3 +1,10 @@
+// ⚠️ REFERENCE ONLY - NOT ACTIVELY USED. Not loaded by
+// ironsworn_headless_engine.html and not constructed anywhere in app.js.
+// Kept in the codebase as a design reference while the raw-Datasworn-storage
+// rework (typed buckets of raw nodes, see data_helpers.js) is built out. Do
+// NOT delete or substantially rewrite this without explicit, direct
+// confirmation from the user first.
+//
 // Ruleset & World managers: rulesets (moves/assets/oracles) and world
 // settings (truths/regions/places/creatures). Depends on data_helpers.js
 // (Table, Database) being loaded first.

@@ -3,6 +3,13 @@
 // Depends on data_helpers.js (Table, Database), rules_and_world.js
 // (RulesetManager, WorldManager), and character_manager.js (CharacterManager)
 // being loaded first.
+//
+// ⚠️ CampaignManager below is REFERENCE ONLY - NOT ACTIVELY USED. Never
+// instantiated by app.js (StoryTeller replaced its role - VowManager is
+// constructed directly with campaignManager left null, see storyteller.js).
+// Kept as a design reference while the raw-Datasworn-storage rework is built
+// out. Do NOT delete or substantially rewrite this without explicit, direct
+// confirmation from the user first.
 
 class CampaignManager {
   constructor(storageAdapter, rulesetManager, worldManager, characterManager, database) {

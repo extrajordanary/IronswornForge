@@ -212,15 +212,36 @@ class Database {
     return coreResult;
   }
 
-  async fetchDatasworn() {
-    console.log('%c🌐 LocalStorage data missing. Fetching @datasworn/ironsworn-classic package via CDN...', 'color: #f59e0b;');
+  // Fetches an additional Datasworn source (e.g. 'starforged') and merges its
+  // typed buckets into the existing store. Datasworn IDs are namespaced by
+  // package root (ironsworn/... vs starforged/...), so this never collides
+  // with what's already loaded - no ruleset/worldSetting bookkeeping needed.
+  async loadRulesetSource(rulesetSourceId) {
+    const result = await this.fetchDatasworn(rulesetSourceId);
+    if (!result) return null;
+
+    for (const bucket of Database.DATASWORN_BUCKETS) {
+      Object.assign(this.data[bucket], result.database[bucket]);
+    }
+    this.persist();
+    return result;
+  }
+
+  async fetchDatasworn(rulesetSourceId = 'ironsworn-classic') {
+    const source = Database.RULESET_SOURCES[rulesetSourceId];
+    if (!source) {
+      console.error(`❌ Unknown ruleset source "${rulesetSourceId}". Known sources: ${Object.keys(Database.RULESET_SOURCES).join(', ')}`);
+      return null;
+    }
+
+    console.log(`%c🌐 Fetching @datasworn/${source.id} package via CDN...`, 'color: #f59e0b;');
 
     try {
-      const rawData = await this.fetchData('https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json');
-      console.log('%c✅ Successfully fetched and loaded @datasworn/ironsworn-classic package!', 'color: #10b981;');
+      const rawData = await this.fetchData(source.url);
+      console.log(`%c✅ Successfully fetched and loaded @datasworn/${source.id} package!`, 'color: #10b981;');
       return this.transformDataswornToDatabase(rawData);
     } catch (err) {
-      console.error('❌ Fetching online core dataset from Datasworn CDN failed:', err);
+      console.error(`❌ Fetching "${source.id}" dataset from Datasworn CDN failed:`, err);
       return null;
     }
   }
@@ -231,198 +252,73 @@ class Database {
     return await res.json();
   }
 
+  // Walks an entire Datasworn tree and sorts every `_id`-bearing node into
+  // its predefined table (moves, assets, oracles, truths, regions) by
+  // Datasworn's own `type` field, keyed by `_id`. The stored value is the
+  // node exactly as Datasworn wrote it - no field picking, no per-type
+  // reshaping, no wrapper. Container/category nodes (move_category,
+  // asset_collection, oracle_collection, ...) are walked into for their
+  // children but aren't themselves stored anywhere - they aren't one of the
+  // predefined table types. What a given consumer needs out of a stored
+  // entity (a move's trigger text, an oracle's rows) is a query concern,
+  // not a storage concern - that lives wherever the data is read, not here.
   transformDataswornToDatabase(raw) {
-    const moves = {};
-    const assets = {};
-    const oracles = {};
-    const truths = {};
-    const regions = {};
-    const places = {};
-    const creatures = {};
-    const characters = {};
-    const vows = {};
+    const database = { moves: {}, assets: {}, oracles: {}, truths: {}, regions: {}, places: {}, creatures: {} };
 
-    const parseMoves = (node, cat = "General") => {
+    const walk = (node) => {
       if (!node || typeof node !== 'object') return;
-      if (node.trigger || node.outcomes || node.roll_type || node.type === 'move') {
-        const id = node._id || node.id;
-        if (id) {
-          moves[id] = {
-            _id: id,
-            name: node.name || id,
-            category: cat,
-            stat: node.roll_type || node.stat || "choice",
-            trigger: typeof node.trigger === 'string' ? node.trigger : (node.trigger?.text || "When you trigger this move..."),
-            outcomes: {
-              strongHit: typeof node.outcomes?.strong_hit === 'string' ? node.outcomes.strong_hit : (node.outcomes?.strong_hit?.text || "Strong Hit"),
-              weakHit: typeof node.outcomes?.weak_hit === 'string' ? node.outcomes.weak_hit : (node.outcomes?.weak_hit?.text || "Weak Hit"),
-              miss: typeof node.outcomes?.miss === 'string' ? node.outcomes.miss : (node.outcomes?.miss?.text || "Pay the Price")
-            }
-          };
-        }
-        return;
-      }
-      const catName = node.name || cat;
-      const container = node.contents || node.moves || node;
-      if (container && typeof container === 'object') {
-        for (const [key, child] of Object.entries(container)) {
-          if (child && typeof child === 'object' && !['_id', 'name', 'description'].includes(key)) {
-            parseMoves(child, catName);
-          }
-        }
-      }
-    };
 
-    const parseAssets = (node, cat = "General") => {
-      if (!node || typeof node !== 'object') return;
-      if (node.abilities || node.type === 'asset') {
-        const id = node._id || node.id;
-        if (id) {
-          assets[id] = {
-            _id: id,
-            name: node.name || id,
-            category: cat,
-            abilities: (node.abilities || []).map((ab, idx) => ({
-              text: typeof ab === 'string' ? ab : (ab.text || ab.description || ''),
-              enabled: idx === 0
-            }))
-          };
-        }
-        return;
-      }
-      const catName = node.name || cat;
-      const container = node.contents || node.assets || node;
-      if (container && typeof container === 'object') {
-        for (const [key, child] of Object.entries(container)) {
-          if (child && typeof child === 'object' && !['_id', 'name', 'description'].includes(key)) {
-            parseAssets(child, catName);
-          }
-        }
-      }
-    };
-
-    const parseOracles = (node, cat = "General") => {
-      if (!node || typeof node !== 'object') return;
-      if (node.rows || node.table) {
-        const id = node._id || node.id;
-        if (id) {
-          const rows = node.rows || node.table || [];
-          oracles[id] = {
-            _id: id,
-            name: node.name || id,
-            category: cat,
-            rows: rows.map(r => ({
-              min: r.min ?? r.roll?.min ?? 1,
-              max: r.max ?? r.roll?.max ?? 100,
-              result: r.text || r.result || r.summary || (typeof r === 'string' ? r : '')
-            }))
-          };
-        }
+      if (Array.isArray(node)) {
+        for (const child of node) walk(child);
         return;
       }
 
-      const catName = node.name || cat;
-      const container = node.contents || node.oracles || node.collections || node;
-      if (container && typeof container === 'object') {
-        for (const [key, child] of Object.entries(container)) {
-          if (child && typeof child === 'object' && !['_id', 'name', 'description', 'title'].includes(key)) {
-            parseOracles(child, catName);
-          }
-        }
+      const bucket = Database.TYPE_TO_BUCKET[node.type];
+      if (bucket && node._id) database[bucket][node._id] = node;
+
+      for (const value of Object.values(node)) {
+        if (value && typeof value === 'object') walk(value);
       }
     };
 
-    const parseTruths = (node) => {
-      if (!node || typeof node !== 'object') return;
-      if (node.options || node.type === 'truth' || node.type === 'setting_truth') {
-        const id = node._id || node.id;
-        if (id) {
-          const rawOptions = node.options || [];
-          const truthObj = {
-            _id: id,
-            name: node.name || id,
-            options: rawOptions.map((opt, idx) => ({
-              id: opt._id || opt.id || `${id}/options/${idx + 1}`,
-              text: opt.text || opt.title || opt.name || `Option ${idx + 1}`,
-              description: opt.description || opt.summary || opt.text || ''
-            }))
-          };
-          if (node.category) truthObj.category = node.category;
-          truths[id] = truthObj;
-        }
-        return;
-      }
+    walk(raw);
 
-      const container = node.contents || node.truths || node;
-      if (container && typeof container === 'object') {
-        for (const [key, child] of Object.entries(container)) {
-          if (child && typeof child === 'object' && !['_id', 'name', 'description'].includes(key)) {
-            parseTruths(child);
-          }
-        }
-      }
-    };
-
-    const parseRegions = (node) => {
-      if (!node || typeof node !== 'object') return;
-      if ((node.type === 'region' || node.description || node.summary) && (node._id || node.id)) {
-        const id = node._id || node.id;
-        const regionObj = {
-          _id: id,
-          name: node.name || id,
-          description: node.description || node.summary || ''
-        };
-        if (node.category) regionObj.category = node.category;
-        regions[id] = regionObj;
-        return;
-      }
-
-      const container = node.contents || node.regions || node.atlas || node;
-      if (container && typeof container === 'object') {
-        for (const [key, child] of Object.entries(container)) {
-          if (child && typeof child === 'object' && !['_id', 'name', 'description', 'title'].includes(key)) {
-            parseRegions(child);
-          }
-        }
-      }
-    };
-
-    if (raw.moves) parseMoves(raw.moves);
-    if (raw.assets) parseAssets(raw.assets);
-    if (raw.oracles) parseOracles(raw.oracles);
-    if (raw.truths) parseTruths(raw.truths);
-    if (raw.setting_truths) parseTruths(raw.setting_truths);
-    if (raw.atlas) parseRegions(raw.atlas);
-    if (raw.regions) parseRegions(raw.regions);
-
-    const database = { moves, assets, oracles, truths, regions, places, creatures, characters, vows };
-
-    const coreRuleset = {
-      id: "ironsworn-core",
-      name: "Ironsworn Classic Core",
-      version: raw.version || "1.0.0",
-      isCustom: false,
-      clonedFromId: null,
-      moves: Object.keys(database.moves),
-      assets: Object.keys(database.assets),
-      oracles: Object.keys(database.oracles)
-    };
-
-    const coreWorldSetting = {
-      id: "ironsworn-core-world",
-      name: "Ironsworn Core World Settings",
-      version: "1.0.0",
-      isCustom: false,
-      clonedFromId: null,
-      truths: Object.keys(database.truths),
-      regions: Object.keys(database.regions),
-      places: Object.keys(database.places),
-      creatures: Object.keys(database.creatures)
-    };
-
-    return { database, ruleset: coreRuleset, worldSetting: coreWorldSetting };
+    return { database };
   }
 }
+
+// Datasworn `type` -> predefined table name. Extend this when a new source
+// (Starforged, Sundered Isles, ...) introduces a type that should land in an
+// existing bucket, or when `places`/`creatures` gain a real source type.
+Database.TYPE_TO_BUCKET = {
+  move: 'moves',
+  asset: 'assets',
+  oracle_rollable: 'oracles',
+  truth: 'truths',
+  setting_truth: 'truths',
+  region_entry: 'regions',
+  region: 'regions'
+};
+
+Database.DATASWORN_BUCKETS = ['moves', 'assets', 'oracles', 'truths', 'regions', 'places', 'creatures'];
+
+Database.RULESET_SOURCES = {
+  'ironsworn-classic': {
+    id: 'ironsworn-classic',
+    name: 'Ironsworn Classic',
+    url: 'https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json'
+  },
+  'starforged': {
+    id: 'starforged',
+    name: 'Starforged',
+    url: 'https://cdn.jsdelivr.net/npm/@datasworn/starforged/json/starforged.json'
+  },
+  'sundered-isles': {
+    id: 'sundered-isles',
+    name: 'Sundered Isles',
+    url: 'https://cdn.jsdelivr.net/npm/@datasworn/sundered-isles/json/sundered_isles.json'
+  }
+};
 
 class FileSystemAdapter {
   async saveToFile(payload, fileHandle = null) {
