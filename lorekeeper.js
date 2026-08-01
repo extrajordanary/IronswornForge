@@ -27,6 +27,10 @@ class LoreKeeper {
     return this.database.data;
   }
 
+  get stories() {
+    return this.database.data.stories;
+  }
+
   // Filters data[type] down to just the given ids - computed live on every
   // call, never cached, so it can never go stale after a mutation elsewhere.
   getData(type, ids) {

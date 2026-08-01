@@ -144,23 +144,19 @@ class Table {
 // The shared entity store for every manager. Rulesets, world settings, campaigns,
 // and vows are all just collections of pointers (ID arrays) into this Database.
 class Database {
-  // Datasworn `type` -> predefined table name. Extend this when a new source
-  // (Starforged, Sundered Isles, ...) introduces a type that should land in
-  // an existing bucket, or when `places`/`creatures` gain a real source type.
-  // NOTE: `truth`/`setting_truth` are carried over from this repo's original
-  // shape-sniffing transform; `region_entry` was added speculatively when
-  // this was rewritten to dispatch by `type` and has NOT been verified
-  // against a real fetched Datasworn payload (only `region` was in the
-  // original code) - confirm against `app.database.init()` output before
-  // relying on it.
+  // Datasworn `type` -> predefined table name. Confirmed against a real
+  // fetch of @datasworn/ironsworn-classic/json/classic.json. Note: truths do
+  // NOT have a `type` field at all in the real payload ({_id, name, dice,
+  // options}, no `type`) - they can't be dispatched through this map and are
+  // handled as a special case directly in transformDataswornToDatabase.
+  // Extend this when a new source (Starforged, Sundered Isles, ...)
+  // introduces a type that should land in an existing bucket, or when
+  // `places`/`creatures` gain a real source type.
   static TYPE_TO_BUCKET = {
     move: 'moves',
     asset: 'assets',
     oracle_rollable: 'oracles',
-    truth: 'truths',
-    setting_truth: 'truths',
-    region_entry: 'regions',
-    region: 'regions'
+    atlas_entry: 'regions'
   };
 
   // Buckets actually populated by transformDataswornToDatabase (i.e. the
@@ -171,17 +167,35 @@ class Database {
   // (see this.tables below).
   static DATASWORN_BUCKETS = ['moves', 'assets', 'oracles', 'truths', 'regions'];
 
+  // Splits a 1-100 d100 range evenly across `count` options, e.g.
+  // spreadOptionRanges(3) -> [{min:1,max:33},{min:34,max:67},{min:68,max:100}].
+  // Matches the real Datasworn truth option shape (min/max dice ranges, no
+  // per-option id) so custom truths (see this.tables.truths below) are
+  // structurally identical to core ones - the last option always ends at
+  // 100 regardless of rounding.
+  static spreadOptionRanges(count) {
+    const ranges = [];
+    let start = 1;
+    for (let i = 0; i < count; i++) {
+      const end = i === count - 1 ? 100 : Math.floor((100 * (i + 1)) / count);
+      ranges.push({ min: start, max: end });
+      start = end + 1;
+    }
+    return ranges;
+  }
+
   // `idPrefix` is the Datasworn id namespace root each source's entities are
-  // stored under (e.g. "ironsworn/moves/..."), used to filter this.data
-  // buckets down to just one source's entries (see StoryTeller.newStory()).
-  // Only 'ironsworn-classic' has been confirmed against real fetched ids;
-  // 'starforged'/'sundered-isles' are best-guess and unverified.
+  // stored under, used to filter this.data buckets down to just one source's
+  // entries (see StoryTeller.newStory()). 'ironsworn-classic' is confirmed
+  // against a real fetch - the root id is "classic", NOT "ironsworn" (e.g.
+  // "classic/moves/adventure/face_danger"). 'starforged'/'sundered-isles'
+  // are still unverified guesses.
   static RULESET_SOURCES = {
     'ironsworn-classic': {
       id: 'ironsworn-classic',
       name: 'Ironsworn Classic',
       url: 'https://cdn.jsdelivr.net/npm/@datasworn/ironsworn-classic/json/classic.json',
-      idPrefix: 'ironsworn/'
+      idPrefix: 'classic/'
     },
     'starforged': {
       id: 'starforged',
@@ -300,21 +314,27 @@ class Database {
         }
       }),
 
+      // Options are {min, max, description} - the real Datasworn truth
+      // option shape (a 1d100 range, no per-option id, no `text` field) -
+      // so a custom truth is structurally identical to a core one. Ranges
+      // are auto-spread evenly via Database.spreadOptionRanges() unless the
+      // caller supplies its own min/max.
       truths: new Table(() => this.data, 'truths', {
         label: 'Truth', defaultName: 'Custom Truth',
         validFields: ['name', 'options'],
-        buildDefaults: (data, customId) => {
+        buildDefaults: (data) => {
           const rawOptions = data.options || [
-            { text: data.option1 || 'First truth option description...' },
-            { text: data.option2 || 'Second truth option description...' },
-            { text: data.option3 || 'Third truth option description...' }
+            { description: data.option1 || 'First truth option description...' },
+            { description: data.option2 || 'Second truth option description...' },
+            { description: data.option3 || 'Third truth option description...' }
           ];
+          const ranges = Database.spreadOptionRanges(rawOptions.length);
           return {
-            type: 'setting_truth',
+            dice: data.dice || '1d100',
             options: rawOptions.map((opt, idx) => ({
-              _id: opt._id || `${customId}/options/${idx + 1}`,
-              text: opt.text || opt.name || `Option ${idx + 1}`,
-              description: opt.description || opt.text || ''
+              min: opt.min ?? ranges[idx].min,
+              max: opt.max ?? ranges[idx].max,
+              description: opt.description || opt.text || `Option ${idx + 1}`
             }))
           };
         },
@@ -324,14 +344,16 @@ class Database {
               if (typeof value !== 'string' || !value.trim()) return `❌ Value for "name" must be a non-empty string.`;
               entity.name = value;
               return null;
-            case 'options':
+            case 'options': {
               if (!Array.isArray(value)) return `❌ Value for "options" must be an array of truth options.`;
+              const ranges = Database.spreadOptionRanges(value.length);
               entity.options = value.map((opt, idx) => ({
-                _id: opt._id || `${entity._id}/options/${idx + 1}`,
-                text: opt.text || opt.name || `Option ${idx + 1}`,
-                description: opt.description || opt.text || ''
+                min: opt.min ?? ranges[idx].min,
+                max: opt.max ?? ranges[idx].max,
+                description: opt.description || opt.text || `Option ${idx + 1}`
               }));
               return null;
+            }
           }
         }
       }),
@@ -340,7 +362,7 @@ class Database {
         label: 'Region', defaultName: 'Custom Region',
         validFields: ['name', 'description'],
         buildDefaults: (data) => ({
-          type: 'region_entry',
+          type: 'atlas_entry',
           description: data.description || 'Description of this new custom region...'
         }),
         applyField: (entity, field, value) => {
@@ -651,6 +673,17 @@ class Database {
     };
 
     walk(raw);
+
+    // Truths have no `type` field in the real Datasworn payload, so they
+    // can't go through the type-dispatch walk above - each entry directly
+    // under raw.truths/raw.setting_truths (both are flat, no nested
+    // sub-collections) IS a truth, keyed by its own `_id`.
+    for (const container of [raw.truths, raw.setting_truths]) {
+      if (!container || typeof container !== 'object') continue;
+      for (const truth of Object.values(container)) {
+        if (truth && truth._id) database.truths[truth._id] = truth;
+      }
+    }
 
     return { database };
   }

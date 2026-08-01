@@ -46,6 +46,10 @@ class StoryTeller {
     return this.activeStory;
   }
 
+  listStories() {
+    return this.loreKeeper.stories;
+  }
+
   // Looks up a story by id or name and assigns it directly to
   // this.activeStory - no hydration/copying, this.activeStory IS the same
   // object stored in loreKeeper.data.stories, so the getters below (and any
