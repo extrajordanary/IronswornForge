@@ -184,6 +184,20 @@ class Database {
     return ranges;
   }
 
+  // Fisher-Yates shuffle - returns a new shuffled array, never mutates the
+  // input. Used to randomize the default Ironsworn stat array [3,2,2,1,1]
+  // per character (see this.tables.characters below) while keeping the
+  // constraint (one 3, two 2s, two 1s) intact - just the assignment to
+  // edge/heart/iron/shadow/wits changes each time.
+  static shuffleArray(array) {
+    const result = [...array];
+    for (let i = result.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [result[i], result[j]] = [result[j], result[i]];
+    }
+    return result;
+  }
+
   // `idPrefix` is the Datasworn id namespace root each source's entities are
   // stored under, used to filter this.data buckets down to just one source's
   // entries (see StoryTeller.newStory()). 'ironsworn-classic' is confirmed
@@ -417,42 +431,49 @@ class Database {
       }),
 
       characters: new Table(() => this.data, 'characters', {
-        label: 'Character', defaultName: 'Custom Character',
-        buildDefaults: (data) => ({
-          description: data.description || '',
-          stats: {
-            edge: data.stats?.edge ?? 1,
-            heart: data.stats?.heart ?? 1,
-            iron: data.stats?.iron ?? 1,
-            shadow: data.stats?.shadow ?? 1,
-            wits: data.stats?.wits ?? 1
-          },
-          meters: {
-            health: { current: data.meters?.health?.current ?? 5, max: data.meters?.health?.max ?? 5 },
-            spirit: { current: data.meters?.spirit?.current ?? 5, max: data.meters?.spirit?.max ?? 5 },
-            supply: { current: data.meters?.supply?.current ?? 5, max: data.meters?.supply?.max ?? 5 },
-            momentum: {
-              current: data.meters?.momentum?.current ?? 2,
-              max: data.meters?.momentum?.max ?? 10,
-              min: data.meters?.momentum?.min ?? -6,
-              reset: data.meters?.momentum?.reset ?? 2
+        label: 'Character', 
+        defaultName: 'New Character',
+        buildDefaults: (data) => {
+          // Standard Ironsworn stat array (one 3, two 2s, two 1s), shuffled
+          // fresh per character so the constrained set lands on a different
+          // stat each time - explicit data.stats.<stat> overrides still win.
+          const [edgeDefault, heartDefault, ironDefault, shadowDefault, witsDefault] = Database.shuffleArray([3, 2, 2, 1, 1]);
+          return {
+            description: data.description || 'A heroic adventurer no doubt.',
+            stats: {
+              edge: data.stats?.edge ?? edgeDefault,
+              heart: data.stats?.heart ?? heartDefault,
+              iron: data.stats?.iron ?? ironDefault,
+              shadow: data.stats?.shadow ?? shadowDefault,
+              wits: data.stats?.wits ?? witsDefault
+            },
+            meters: {
+              health: { current: data.meters?.health?.current ?? 5, max: data.meters?.health?.max ?? 5 },
+              spirit: { current: data.meters?.spirit?.current ?? 5, max: data.meters?.spirit?.max ?? 5 },
+              supply: { current: data.meters?.supply?.current ?? 5, max: data.meters?.supply?.max ?? 5 },
+              momentum: {
+                current: data.meters?.momentum?.current ?? 2,
+                max: data.meters?.momentum?.max ?? 10,
+                min: data.meters?.momentum?.min ?? -6,
+                reset: data.meters?.momentum?.reset ?? 2
+              }
+            },
+            debilities: {
+              wounded: Boolean(data.debilities?.wounded),
+              shaken: Boolean(data.debilities?.shaken),
+              unprepared: Boolean(data.debilities?.unprepared),
+              encumbered: Boolean(data.debilities?.encumbered),
+              maimed: Boolean(data.debilities?.maimed),
+              corrupted: Boolean(data.debilities?.corrupted),
+              cursed: Boolean(data.debilities?.cursed),
+              tormented: Boolean(data.debilities?.tormented)
+            },
+            experience: {
+              earned: data.experience?.earned ?? 0,
+              spent: data.experience?.spent ?? 0
             }
-          },
-          debilities: {
-            wounded: Boolean(data.debilities?.wounded),
-            shaken: Boolean(data.debilities?.shaken),
-            unprepared: Boolean(data.debilities?.unprepared),
-            encumbered: Boolean(data.debilities?.encumbered),
-            maimed: Boolean(data.debilities?.maimed),
-            corrupted: Boolean(data.debilities?.corrupted),
-            cursed: Boolean(data.debilities?.cursed),
-            tormented: Boolean(data.debilities?.tormented)
-          },
-          experience: {
-            earned: data.experience?.earned ?? 0,
-            spent: data.experience?.spent ?? 0
-          }
-        })
+          };
+        }
       }),
 
       vows: new Table(() => this.data, 'vows', {
